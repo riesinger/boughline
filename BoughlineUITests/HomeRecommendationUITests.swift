@@ -33,7 +33,9 @@ extension BoughlineUITests {
         assertValue(printer, contains: "Printing · ETA")
         server.setEntityState("light.desk", "on")
         assertValue(light, contains: "On")
-        press("power-light.desk", in: app)
+        let power = app.buttons["power-light.desk"]
+        XCTAssertTrue(power.isHittable)
+        power.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(light.waitForNonExistence(timeout: 4))
         server.setEntityState("sensor.printer_print_status", "idle")
         XCTAssertTrue(printer.waitForNonExistence(timeout: 4))
