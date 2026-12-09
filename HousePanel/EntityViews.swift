@@ -253,7 +253,7 @@ struct AccessoryDetail: View {
                 }
             }
             .disabled(!model.isOnline || !entity.isAvailable || busy)
-            if entity.kind == .vacuum {
+            if entity.kind == .vacuum, entity.supportsVacuumFanSpeed || modeEntityID != nil {
                 VacuumModeControls(model: model, vacuum: entity, modeEntityID: modeEntityID)
             }
             if addToDashboard != nil || entity.kind == .information {

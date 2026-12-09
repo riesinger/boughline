@@ -4,33 +4,56 @@ struct VacuumModeControls: View {
     let model: HomeModel
     let vacuum: Entity
     let modeEntityID: Entity.ID?
+    @State private var localizedOptions: [Entity.ID: [String: String]] = [:]
+
+    private struct Lookup: Equatable {
+        let session: UUID
+        let entityIDs: [Entity.ID]
+    }
 
     var body: some View {
-        if let modeEntityID {
-            let linkedEntity = model.entities[modeEntityID]
-            let select = linkedEntity?.domain == "select" ? linkedEntity : nil
-            VacuumModeMenu(
-                title: "Cleaning mode",
-                identifier: "vacuum-select-mode",
-                options: select?.attributes.options ?? [],
-                current: select?.state,
-                available: model.isOnline && select?.isAvailable == true,
-                busy: model.isCommandPending(for: modeEntityID)
-            ) { option in
-                Task { await model.send(.selectOption(option), to: modeEntityID) }
+        let select = modeEntityID.flatMap { model.entities[$0] }.flatMap { $0.domain == "select" ? $0 : nil }
+        let lookup = Lookup(session: model.sessionID, entityIDs: [
+            vacuum.supportsVacuumFanSpeed ? vacuum.id : nil, select?.id
+        ].compactMap { $0 })
+        VStack(spacing: 18) {
+            if let modeEntityID {
+                VacuumModeMenu(
+                    title: "Cleaning mode",
+                    identifier: "vacuum-select-mode",
+                    kind: .cleaning,
+                    labels: localizedOptions[modeEntityID] ?? [:],
+                    options: select?.attributes.options ?? [],
+                    current: select?.state,
+                    available: model.isOnline && select?.isAvailable == true,
+                    busy: model.isCommandPending(for: modeEntityID)
+                ) { option in
+                    Task { await model.send(.selectOption(option), to: modeEntityID) }
+                }
+            }
+            if vacuum.supportsVacuumFanSpeed {
+                VacuumModeMenu(
+                    title: "Suction power",
+                    identifier: "vacuum-mode",
+                    kind: .suction,
+                    labels: localizedOptions[vacuum.id] ?? [:],
+                    options: vacuum.attributes.fanSpeedList ?? [],
+                    current: vacuum.attributes.fanSpeed,
+                    available: model.isOnline && vacuum.isAvailable,
+                    busy: model.isCommandPending(for: vacuum.id)
+                ) { speed in
+                    Task { await model.send(.fanSpeed(speed), to: vacuum.id) }
+                }
             }
         }
-        if vacuum.supportsVacuumFanSpeed {
-            VacuumModeMenu(
-                title: "Suction power",
-                identifier: "vacuum-mode",
-                options: vacuum.attributes.fanSpeedList ?? [],
-                current: vacuum.attributes.fanSpeed,
-                available: model.isOnline && vacuum.isAvailable,
-                busy: model.isCommandPending(for: vacuum.id)
-            ) { speed in
-                Task { await model.send(.fanSpeed(speed), to: vacuum.id) }
-            }
+        .task(id: lookup) {
+            localizedOptions = [:]
+            guard !lookup.entityIDs.isEmpty else { return }
+            let language = Bundle.main.preferredLocalizations.first ?? "en"
+            // Labels are optional; missing metadata or translations must not block device controls.
+            guard let labels = try? await model.vacuumOptionLabels(for: lookup.entityIDs, language: language),
+                  !Task.isCancelled, lookup.session == model.sessionID else { return }
+            localizedOptions = labels
         }
     }
 }
@@ -38,6 +61,8 @@ struct VacuumModeControls: View {
 private struct VacuumModeMenu: View {
     let title: LocalizedStringKey
     let identifier: String
+    let kind: VacuumOptionKind
+    let labels: [String: String]
     let options: [String]
     let current: String?
     let available: Bool
@@ -52,12 +77,12 @@ private struct VacuumModeMenu: View {
                 Button { choose(option) } label: {
                     if selection == option {
                         Label {
-                            Text(verbatim: option)
+                            Text(verbatim: label(for: option))
                         } icon: {
                             Image(systemName: "checkmark")
                         }
                     } else {
-                        Text(verbatim: option)
+                        Text(verbatim: label(for: option))
                     }
                 }
                 .accessibilityAddTraits(selection == option ? .isSelected : [])
@@ -87,10 +112,14 @@ private struct VacuumModeMenu: View {
         .accessibilityIdentifier(identifier)
     }
 
+    private func label(for option: String) -> String {
+        labels[option] ?? kind.fallbackLabel(for: option)
+    }
+
     private func valueLabel(_ selection: String?) -> Text {
         if !available { return Text("Unavailable") }
         if options.isEmpty { return Text("No options available") }
-        if let selection { return Text(verbatim: selection) }
+        if let selection { return Text(verbatim: label(for: selection)) }
         return Text("Unknown")
     }
 }

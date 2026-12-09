@@ -40,9 +40,9 @@ final class FixtureServer: Sendable {
             add("switch.unavailable", "Unplugged fan", "unavailable")
             add("fan.tower", "Tower fan", "off", ["supported_features": 49])
             add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 8 + 16 + 32 + 16384,
-                "fan_speed": "Quiet", "fan_speed_list": ["Quiet", "Turbo+"]])
+                "fan_speed": "quiet", "fan_speed_list": ["quiet", "turbo_plus", "deep_clean", "HyperJet!"]])
             add("vacuum.basic", "Basic vacuum", "docked", ["supported_features": 8192])
-            add("select.rover_mode", "Rover cleaning mode", "Vacuum", ["options": ["Vacuum", "Mop", "Mop & Vacuum"]])
+            add("select.rover_mode", "Rover cleaning mode", "vacuum", ["options": ["vacuum", "mop", "vac_and_mop"]])
             add("cover.roller", "Roller shade", "closed", ["device_class": "shade", "supported_features": 15, "current_position": 0])
             add("cover.garage", "Garage door", "closed", ["device_class": "garage", "supported_features": 3])
             add("sensor.room_temperature", "Room temperature", "21.5", ["device_class": "temperature", "unit_of_measurement": "°C"])
@@ -224,7 +224,7 @@ final class FixtureServer: Sendable {
         connection.send(content: Data(header.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    private enum SocketPhase: Sendable { case auth, entityRegistry, areaRegistry, finished }
+    private enum SocketPhase: Sendable { case auth, entityRegistry, areaRegistry, translations, finished }
 
     private func upgradeSocket(headers: [String], on connection: NWConnection) {
         guard state.online else {
@@ -303,6 +303,40 @@ final class FixtureServer: Sendable {
                 sendSocket(["id": id, "type": "result", "success": true, "result": entry],
                            on: connection, next: .areaRegistry, remainder: remainder)
             }
+        case .entityRegistry where type == "config/entity_registry/get_entries":
+            guard let id = request["id"] as? Int, let entities = request["entity_ids"] as? [String] else {
+                connection.cancel()
+                return
+            }
+            var entries: [String: Any] = [:]
+            for entity in entities {
+                switch entity {
+                case "vacuum.rover": entries[entity] = ["platform": "fixture_robot", "translation_key": "rover"]
+                case "select.rover_mode": entries[entity] = ["platform": "fixture_modes", "translation_key": "cleaning_mode"]
+                default: entries[entity] = NSNull()
+                }
+            }
+            sendSocket(["id": id, "type": "result", "success": true, "result": entries],
+                       on: connection, next: .translations, remainder: remainder)
+        case .translations where type == "frontend/get_translations":
+            guard let id = request["id"] as? Int, let language = request["language"] as? String,
+                  let integrations = request["integration"] as? [String], request["category"] as? String == "entity" else {
+                connection.cancel()
+                return
+            }
+            let german = language == "de"
+            var resources: [String: String] = [:]
+            if integrations.contains("fixture_robot") {
+                resources["component.fixture_robot.entity.vacuum.rover.state_attributes.fan_speed.state.turbo_plus"] =
+                    german ? "Kraftschub" : "Power boost"
+            }
+            if integrations.contains("fixture_modes") {
+                let prefix = "component.fixture_modes.entity.select.cleaning_mode.state."
+                resources[prefix + "vacuum"] = german ? "Boden saugen" : "Vacuum the floor"
+                resources[prefix + "mop"] = german ? "Feucht wischen" : "Damp mop"
+            }
+            sendSocket(["id": id, "type": "result", "success": true, "result": ["resources": resources]],
+                       on: connection, next: .finished, remainder: remainder)
         case .areaRegistry where type == "config/area_registry/list":
             guard let id = request["id"] as? Int else { connection.cancel(); return }
             let areas = [

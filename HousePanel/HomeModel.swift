@@ -291,6 +291,10 @@ final class HomeModel {
         try await withClient { try await $0.vacuumRooms(for: id) }
     }
 
+    func vacuumOptionLabels(for entityIDs: [Entity.ID], language: String) async throws -> [Entity.ID: [String: String]] {
+        try await withClient { try await $0.vacuumOptionLabels(for: entityIDs, language: language) }
+    }
+
     func select(_ id: DashboardTab.ID) {
         guard dashboard.selection != id else { return }
         dashboard.selection = id
