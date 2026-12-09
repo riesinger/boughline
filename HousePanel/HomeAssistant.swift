@@ -6,6 +6,7 @@ struct ServerCredentials: Codable, Equatable, Sendable {
     let url: URL
     let token: String
     var oauth: OAuthSession? = nil
+    var dashboardStorageID: UUID? = nil
 }
 
 enum ServerAddress {

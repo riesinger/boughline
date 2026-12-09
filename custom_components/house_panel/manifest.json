@@ -1,0 +1,7 @@
+{
+  "domain": "house_panel",
+  "name": "House Panel",
+  "dependencies": ["http"],
+  "integration_type": "service",
+  "version": "0.1.0"
+}

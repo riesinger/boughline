@@ -2,6 +2,46 @@ import XCTest
 
 final class HousePanelUITests: XCTestCase {
     @MainActor
+    func testDashboardSyncKeepsLocalChangesUntilConflictIsResolved() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        fillConnection(app, address: server.address, token: FixtureServer.token)
+        app.buttons["Connect"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 8))
+        dismissPasswordPrompt(in: app)
+
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Dashboard sync"].tap()
+        app.buttons["Enable sync"].tap()
+        let uploaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in server.syncedDashboard != nil }, object: nil)
+        wait(for: [uploaded], timeout: 8)
+        app.buttons["Done"].tap()
+
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Edit dashboard"].tap()
+        app.buttons["Add tab"].tap()
+        XCTAssertTrue(app.textFields["tab-name"].waitForExistence(timeout: 8))
+        server.replaceSyncedDashboard(tab: "Remote")
+        app.buttons["save-dashboard"].firstMatch.tap()
+
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Dashboard sync"].tap()
+        let useRemote = app.buttons["Use the layout from Home Assistant"]
+        XCTAssertTrue(useRemote.waitForExistence(timeout: 8))
+        useRemote.tap()
+        app.buttons["Replace dashboard"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Remote"].waitForExistence(timeout: 8))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Remote"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
     func testBrowserSignInRejectsWrongStateRefreshesAndRevokes() throws {
         continueAfterFailure = false
         let server = try FixtureServer()
