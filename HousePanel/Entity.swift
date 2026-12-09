@@ -1,0 +1,181 @@
+import Foundation
+
+enum EntityKind: Hashable, Sendable {
+    case `switch`, light, vacuum, shade, information
+
+    var symbol: String {
+        switch self {
+        case .switch: "powerplug"
+        case .light: "lightbulb"
+        case .vacuum: "robotic.vacuum"
+        case .shade: "blinds.horizontal.closed"
+        case .information: "waveform.path"
+        }
+    }
+}
+
+struct Entity: Decodable, Identifiable, Sendable {
+    let id: String
+    let state: String
+    let attributes: Attributes
+
+    enum CodingKeys: String, CodingKey {
+        case id = "entity_id"
+        case state, attributes
+    }
+
+    struct Attributes: Decodable, Sendable {
+        let name: String?
+        let unit: String?
+        let deviceClass: String?
+        let colorModes: [String]?
+        let brightness: Int?
+        let position: Int?
+        let features: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case name = "friendly_name", unit = "unit_of_measurement", deviceClass = "device_class"
+            case colorModes = "supported_color_modes", brightness, position = "current_position"
+            case features = "supported_features"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try? container.decode(String.self, forKey: .name)
+            unit = try? container.decode(String.self, forKey: .unit)
+            deviceClass = try? container.decode(String.self, forKey: .deviceClass)
+            colorModes = try? container.decode([String].self, forKey: .colorModes)
+            brightness = try? container.decode(Int.self, forKey: .brightness)
+            position = try? container.decode(Int.self, forKey: .position)
+            features = (try? container.decode(Int.self, forKey: .features)) ?? 0
+        }
+    }
+
+    var domain: String { String(id.prefix(while: { $0 != "." })) }
+    var name: String { attributes.name ?? id }
+    var kind: EntityKind {
+        switch domain {
+        case "switch": .switch
+        case "light": .light
+        case "vacuum": .vacuum
+        case "cover":
+            switch attributes.deviceClass {
+            case nil, "awning", "blind", "curtain", "shade", "shutter": .shade
+            default: .information
+            }
+        default: .information
+        }
+    }
+    var isAvailable: Bool { state != "unavailable" && state != "unknown" }
+    var isOn: Bool { state == "on" }
+    var value: String {
+        let label = switch state {
+        case "on", "off", "open", "closed", "opening", "closing", "docked", "idle", "cleaning",
+             "paused", "returning", "error", "unavailable", "unknown": state.capitalized
+        default: state
+        }
+        guard isAvailable, let unit = attributes.unit, !unit.isEmpty else { return label }
+        return "\(label)\u{00A0}\(unit)"
+    }
+    var badgeSymbol: String {
+        switch attributes.deviceClass {
+        case "temperature": "thermometer.medium"
+        case "humidity", "moisture": "drop"
+        case "battery": "battery.75percent"
+        case "power", "energy": "bolt"
+        case "illuminance": "sun.max"
+        case "motion", "presence", "occupancy": "figure.walk"
+        case "door": "door.left.hand.closed"
+        case "window": "window.vertical.closed"
+        default: kind.symbol
+        }
+    }
+
+    var brightnessPercent: Int? {
+        guard let modes = attributes.colorModes,
+              modes.contains(where: { $0 != "onoff" && $0 != "unknown" }) else { return nil }
+        if !isOn { return 0 }
+        return attributes.brightness.map { Int((Double(min(255, max(0, $0))) / 2.55).rounded()) }
+    }
+
+    var shadePosition: Int? {
+        guard kind == .shade, hasFeature(4) else { return nil }
+        return attributes.position.map { min(100, max(0, $0)) }
+    }
+
+    var actions: [DeviceAction] {
+        switch kind {
+        case .vacuum:
+            var actions: [DeviceAction] = []
+            if hasFeature(8192) { actions.append(.start) }
+            if hasFeature(4) { actions.append(.pause) }
+            if hasFeature(16) { actions.append(.dock) }
+            if hasFeature(8) { actions.append(.stopVacuum) }
+            return actions
+        case .shade:
+            var actions: [DeviceAction] = []
+            if hasFeature(1) { actions.append(.open) }
+            if hasFeature(8) { actions.append(.stopShade) }
+            if hasFeature(2) { actions.append(.close) }
+            return actions
+        default: return []
+        }
+    }
+
+    // Home Assistant reuses feature bits across domains.
+    private func hasFeature(_ bit: Int) -> Bool { attributes.features & bit == bit }
+}
+
+enum DeviceAction: Hashable, Sendable {
+    case turnOn, turnOff, brightness(Int), start, pause, stopVacuum, dock
+    case open, close, stopShade, position(Int)
+
+    var service: String {
+        switch self {
+        case .turnOn, .brightness: "turn_on"
+        case .turnOff: "turn_off"
+        case .start: "start"
+        case .pause: "pause"
+        case .stopVacuum: "stop"
+        case .dock: "return_to_base"
+        case .open: "open_cover"
+        case .close: "close_cover"
+        case .stopShade: "stop_cover"
+        case .position: "set_cover_position"
+        }
+    }
+    var parameter: (String, Int)? {
+        switch self {
+        case let .brightness(value): ("brightness_pct", value)
+        case let .position(value): ("position", value)
+        default: nil
+        }
+    }
+    var title: String {
+        switch self {
+        case .turnOn: "Turn on"
+        case .turnOff: "Turn off"
+        case .brightness: "Set brightness"
+        case .start: "Start"
+        case .pause: "Pause"
+        case .stopVacuum, .stopShade: "Stop"
+        case .dock: "Dock"
+        case .open: "Open"
+        case .close: "Close"
+        case .position: "Set position"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .turnOn, .turnOff: "power"
+        case .brightness: "sun.max"
+        case .start: "play.fill"
+        case .pause: "pause.fill"
+        case .stopVacuum, .stopShade: "stop.fill"
+        case .dock: "arrow.uturn.down"
+        case .open: "chevron.up"
+        case .close: "chevron.down"
+        case .position: "arrow.up.and.down"
+        }
+    }
+}
