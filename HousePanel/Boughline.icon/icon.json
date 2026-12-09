@@ -1,44 +1,57 @@
 {
-  "fill": {
-    "automatic-gradient": "extended-srgb:0.00000,0.43000,0.47000,1.00000"
+  "features" : [
+    "refractivity"
+  ],
+  "fill" : {
+    "automatic-gradient" : "extended-srgb:0.00000,0.43000,0.47000,1.00000"
   },
-  "groups": [
+  "groups" : [
     {
-      "layers": [
+      "layers" : [
         {
-          "image-name": "Bough.svg",
-          "name": "Bough"
+          "image-name" : "Bough.svg",
+          "name" : "Bough"
         }
       ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.45
+      "opacity" : 1,
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : true,
+        "strength" : 0.5
       },
-      "translucency": {
-        "enabled": true,
-        "value": 0.55
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.45
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.55
       }
     },
     {
-      "layers": [
+      "layers" : [
         {
-          "image-name": "Nodes.svg",
-          "name": "Nodes"
+          "glass" : true,
+          "image-name" : "Nodes.svg",
+          "name" : "Nodes"
         }
       ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.45
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : true,
+        "strength" : 0.5
       },
-      "translucency": {
-        "enabled": true,
-        "value": 0.55
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.45
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.55
       }
     }
   ],
-  "supported-platforms": {
-    "squares": [
-      "iOS"
-    ]
+  "supported-platforms" : {
+    "squares" : "shared"
   }
 }
