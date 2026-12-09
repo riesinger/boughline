@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Amber": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Bernstein" } } } },
+    "Apply color": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Farbe anwenden" } } } },
+    "Apply temperature": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Farbtemperatur anwenden" } } } },
+    "Blue": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Blau" } } } },
+    "Coolest": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Am kühlsten" } } } },
+    "Green": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Grün" } } } },
+    "Light color": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Lichtfarbe" } } } },
+    "Purple": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Violett" } } } },
+    "Red": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Rot" } } } },
+    "Warmest": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Am wärmsten" } } } },
+    "White temperature": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Farbtemperatur" } } } },
     "%@: %@": {
       "localizations": {
         "de": {

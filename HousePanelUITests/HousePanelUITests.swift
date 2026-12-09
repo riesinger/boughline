@@ -318,6 +318,53 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
+    func testLightColorAndWhiteTemperatureReachHomeAssistant() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        fillConnection(app, address: server.address, token: FixtureServer.token)
+        app.buttons["Connect"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
+        dismissPasswordPrompt(in: app)
+        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        press("edit-section-Accessories", in: app)
+        press("Add controls", in: app)
+        press("pick-light.accent", in: app)
+        press("pick-light.desk", in: app)
+        press("add-selected", in: app)
+        press("save-dashboard", in: app)
+
+        press("accessory-light.desk", in: app)
+        XCTAssertTrue(app.sliders["brightness-light.desk"].exists)
+        XCTAssertFalse(app.buttons["apply-light-color"].exists)
+        XCTAssertFalse(app.sliders["light-temperature"].exists)
+        press("close-accessory", in: app)
+
+        press("accessory-light.accent", in: app)
+        assertLabel(app.staticTexts["detail-state-light.accent"], "Off")
+        press("light-swatch-blue", in: app)
+        XCTAssertTrue(server.lightColorRequests.isEmpty)
+        attachScreenshot(of: app, named: "Light color controls")
+        press("apply-light-color", in: app)
+        assertLabel(app.staticTexts["detail-state-light.accent"], "On")
+        XCTAssertEqual(server.lightColorRequests, [[45, 125, 255]])
+        XCTAssertTrue(app.buttons["light-swatch-blue"].isSelected)
+
+        press("light-warmest", in: app)
+        XCTAssertTrue(server.lightTemperatureRequests.isEmpty)
+        press("apply-light-temperature", in: app)
+        assertValue(app.sliders["light-temperature"], contains: "2,200")
+        XCTAssertEqual(server.lightTemperatureRequests, [2200])
+        press("light-coolest", in: app)
+        press("apply-light-temperature", in: app)
+        assertValue(app.sliders["light-temperature"], contains: "5,000")
+        XCTAssertEqual(server.lightTemperatureRequests, [2200, 5000])
+        XCTAssertEqual(server.lightColorRequests, [[45, 125, 255]])
+    }
+
+    @MainActor
     private func attachScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name

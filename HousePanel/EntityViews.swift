@@ -212,6 +212,9 @@ struct AccessoryDetail: View {
                         send($0 == 0 ? .turnOff : .brightness($0))
                     }
                 }
+                if entity.supportsLightColor || entity.colorTemperatureRange != nil {
+                    LightAppearanceControls(entity: entity, send: send)
+                }
                 if let position = entity.shadePosition {
                     PercentControl(title: "Open position", value: position, identifier: "position-\(id)") {
                         send(.position($0))
@@ -255,9 +258,7 @@ private struct PercentControl: View {
                     if draft != nil { draft = newValue }
                     else { commit(newValue) }
                 }
-            ), in: 0...100, step: 1) {
-                Text(title)
-            } onEditingChanged: { editing in
+            ), in: 0...100, step: 1) { editing in
                 if editing {
                     draft = Double(value)
                 } else if let draft {
@@ -265,6 +266,8 @@ private struct PercentControl: View {
                     commit(draft)
                 }
             }
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text((draft ?? Double(value)).rounded() / 100, format: .percent.precision(.fractionLength(0))))
             .accessibilityIdentifier(identifier)
         }
     }

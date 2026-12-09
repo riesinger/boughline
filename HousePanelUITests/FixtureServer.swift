@@ -26,8 +26,12 @@ final class FixtureServer: Sendable {
         var failNextRoomLookup = false
         var roomMapping = ["kitchen": ["segment-11", "segment-12"], "living_room": ["segment-7"], "removed": ["segment-8"]]
         var roomCleaningRequests: [[String]] = []
+        var lightColorRequests: [[Int]] = []
+        var lightTemperatureRequests: [Int] = []
         init() {
             add("light.desk", "Desk lamp", "off", ["supported_color_modes": ["brightness"]])
+            add("light.accent", "Accent light", "off", ["supported_color_modes": ["rgb", "color_temp"],
+                "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 5000])
             add("switch.fan", "Desk fan", "off")
             add("switch.unavailable", "Unplugged fan", "unavailable")
             add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 16 + 16384])
@@ -86,6 +90,8 @@ final class FixtureServer: Sendable {
     func failNextRoomLookup() { queue.sync { state.failNextRoomLookup = true } }
     func setVacuumRoomMapping(_ mapping: [String: [String]]) { queue.sync { state.roomMapping = mapping } }
     var roomCleaningRequests: [[String]] { queue.sync { state.roomCleaningRequests } }
+    var lightColorRequests: [[Int]] { queue.sync { state.lightColorRequests } }
+    var lightTemperatureRequests: [Int] { queue.sync { state.lightTemperatureRequests } }
 
     private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, done, error in
@@ -358,6 +364,20 @@ final class FixtureServer: Sendable {
             entity["state"] = "on"
             let percent = data["brightness_pct"] as? Int ?? 40
             attributes["brightness"] = Int((Double(percent) * 2.55).rounded())
+        case ("light.accent", "light/turn_on"):
+            if let rgb = data["rgb_color"] as? [Int], rgb.count == 3, rgb.allSatisfy({ (0...255).contains($0) }) {
+                state.lightColorRequests.append(rgb)
+                attributes["rgb_color"] = rgb
+                attributes.removeValue(forKey: "color_temp_kelvin")
+            } else if let kelvin = data["color_temp_kelvin"] as? Int, (2200...5000).contains(kelvin) {
+                state.lightTemperatureRequests.append(kelvin)
+                attributes["color_temp_kelvin"] = kelvin
+                attributes.removeValue(forKey: "rgb_color")
+            } else {
+                return nil
+            }
+            entity["state"] = "on"
+            attributes["brightness"] = 102
         case ("vacuum.rover", "vacuum/start"): entity["state"] = "cleaning"
         case ("vacuum.rover", "vacuum/pause"): entity["state"] = "paused"
         case ("vacuum.rover", "vacuum/return_to_base"): entity["state"] = "returning"

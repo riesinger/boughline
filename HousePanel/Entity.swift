@@ -29,6 +29,10 @@ struct Entity: Decodable, Identifiable, Sendable {
         let unit: String?
         let deviceClass: String?
         let colorModes: [String]?
+        let rgbColor: [UInt8]?
+        let colorTemperature: Int?
+        let minimumColorTemperature: Int?
+        let maximumColorTemperature: Int?
         let brightness: Int?
         let position: Int?
         let features: Int
@@ -36,6 +40,8 @@ struct Entity: Decodable, Identifiable, Sendable {
         private enum CodingKeys: String, CodingKey {
             case name = "friendly_name", unit = "unit_of_measurement", deviceClass = "device_class"
             case colorModes = "supported_color_modes", brightness, position = "current_position"
+            case rgbColor = "rgb_color", colorTemperature = "color_temp_kelvin"
+            case minimumColorTemperature = "min_color_temp_kelvin", maximumColorTemperature = "max_color_temp_kelvin"
             case features = "supported_features"
         }
 
@@ -45,6 +51,10 @@ struct Entity: Decodable, Identifiable, Sendable {
             unit = try? container.decode(String.self, forKey: .unit)
             deviceClass = try? container.decode(String.self, forKey: .deviceClass)
             colorModes = try? container.decode([String].self, forKey: .colorModes)
+            rgbColor = try? container.decode([UInt8].self, forKey: .rgbColor)
+            colorTemperature = try? container.decode(Int.self, forKey: .colorTemperature)
+            minimumColorTemperature = try? container.decode(Int.self, forKey: .minimumColorTemperature)
+            maximumColorTemperature = try? container.decode(Int.self, forKey: .maximumColorTemperature)
             brightness = try? container.decode(Int.self, forKey: .brightness)
             position = try? container.decode(Int.self, forKey: .position)
             features = (try? container.decode(Int.self, forKey: .features)) ?? 0
@@ -123,6 +133,29 @@ struct Entity: Decodable, Identifiable, Sendable {
         return attributes.brightness.map { Int((Double(min(255, max(0, $0))) / 2.55).rounded()) }
     }
 
+    var supportsLightColor: Bool {
+        kind == .light && attributes.colorModes?.contains(where: {
+            switch $0 {
+            case "hs", "xy", "rgb", "rgbw", "rgbww": true
+            default: false
+            }
+        }) == true
+    }
+
+    var lightColor: LightRGB? {
+        guard let rgb = attributes.rgbColor, rgb.count == 3 else { return nil }
+        return LightRGB(red: rgb[0], green: rgb[1], blue: rgb[2])
+    }
+
+    var colorTemperatureRange: ClosedRange<Int>? {
+        guard kind == .light, let modes = attributes.colorModes,
+              modes.contains("color_temp") || modes.contains("rgbww") else { return nil }
+        let lower = attributes.minimumColorTemperature ?? 2000
+        let upper = attributes.maximumColorTemperature ?? 6535
+        guard lower > 0, upper > lower else { return nil }
+        return lower...upper
+    }
+
     var shadePosition: Int? {
         guard kind == .shade, hasFeature(4) else { return nil }
         return attributes.position.map { min(100, max(0, $0)) }
@@ -153,14 +186,21 @@ struct Entity: Decodable, Identifiable, Sendable {
     private func hasFeature(_ bit: Int) -> Bool { attributes.features & bit == bit }
 }
 
+struct LightRGB: Hashable, Sendable {
+    let red: UInt8
+    let green: UInt8
+    let blue: UInt8
+}
+
 enum DeviceAction: Hashable, Sendable {
     case turnOn, turnOff, brightness(Int), start, pause, stopVacuum, dock
+    case lightColor(LightRGB), colorTemperature(Int)
     case cleanRooms([VacuumRoom.ID])
     case open, close, stopShade, position(Int)
 
     var service: String {
         switch self {
-        case .turnOn, .brightness: "turn_on"
+        case .turnOn, .brightness, .lightColor, .colorTemperature: "turn_on"
         case .turnOff: "turn_off"
         case .start: "start"
         case .pause: "pause"
@@ -176,6 +216,8 @@ enum DeviceAction: Hashable, Sendable {
     var parameter: (String, Any)? {
         switch self {
         case let .brightness(value): ("brightness_pct", value)
+        case let .lightColor(color): ("rgb_color", [color.red, color.green, color.blue])
+        case let .colorTemperature(kelvin): ("color_temp_kelvin", kelvin)
         case let .position(value): ("position", value)
         case let .cleanRooms(ids): ("cleaning_area_id", ids)
         default: nil
@@ -186,6 +228,8 @@ enum DeviceAction: Hashable, Sendable {
         case .turnOn: "Turn on"
         case .turnOff: "Turn off"
         case .brightness: "Set brightness"
+        case .lightColor: "Apply color"
+        case .colorTemperature: "Apply temperature"
         case .start: "Start"
         case .pause: "Pause"
         case .stopVacuum, .stopShade: "Stop"
@@ -200,6 +244,8 @@ enum DeviceAction: Hashable, Sendable {
         switch self {
         case .turnOn, .turnOff: "power"
         case .brightness: "sun.max"
+        case .lightColor: "paintpalette"
+        case .colorTemperature: "thermometer.medium"
         case .start: "play.fill"
         case .pause: "pause.fill"
         case .stopVacuum, .stopShade: "stop.fill"
