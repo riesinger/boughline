@@ -621,12 +621,12 @@
         }
       }
     },
-    "Enter your password on your Home Assistant server, not in House Panel.": {
+    "Enter your password on your Home Assistant server, not in Raumlicht.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gib dein Passwort auf deinem Home Assistant-Server ein, nicht in House Panel."
+            "value": "Gib dein Passwort auf deinem Home Assistant-Server ein, nicht in Raumlicht."
           }
         }
       }

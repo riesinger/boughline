@@ -176,9 +176,15 @@ private struct DashboardView: View {
     private var onboarding: some View {
         ScrollView {
             ContentUnavailableView {
-                Label("House Panel", systemImage: "house.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.tint)
+                Label {
+                    Text(verbatim: "Raumlicht")
+                } icon: {
+                    Image(.welcomeMark)
+                        .resizable()
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .accessibilityHidden(true)
+                }
             } description: {
                 if let error = model.startupError {
                     Text(error)
