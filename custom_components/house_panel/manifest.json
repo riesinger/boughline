@@ -1,7 +1,14 @@
 {
   "domain": "house_panel",
   "name": "House Panel",
-  "dependencies": ["http"],
+  "codeowners": [
+    "@riesinger"
+  ],
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/riesinger/native-home-assistant#readme",
   "integration_type": "service",
+  "issue_tracker": "https://github.com/riesinger/native-home-assistant/issues",
   "version": "0.1.0"
 }
