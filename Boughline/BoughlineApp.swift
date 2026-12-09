@@ -70,6 +70,8 @@ private struct DashboardView: View {
         let monitor = MonitorKey(active: scenePhase == .active,
                                  session: model.sessionID,
                                  scope: liveScope, searchAccessory: searchAccessoryID)
+        let nameIDs = monitor.active && !isSearchTabSelected && model.hasStateSnapshot
+            ? Set(model.entities.keys.filter { monitor.scope.contains($0) }) : []
         let discovery = SessionTaskKey(active: monitor.active && (isEditingDashboard || isSearchTabSelected),
                                        session: monitor.session)
         let sync = SessionTaskKey(
@@ -86,6 +88,9 @@ private struct DashboardView: View {
         .task(id: monitor) {
             guard monitor.active, model.server != nil else { return }
             await model.monitor(scope: monitor.scope, searchAccessory: monitor.searchAccessory)
+        }
+        .task(id: nameIDs) {
+            await model.loadEntityNames(for: nameIDs)
         }
         .task(id: recommendationDiscovery) {
             if recommendationDiscovery.active, model.recommendationSources == nil {
@@ -354,7 +359,7 @@ private struct DashboardPage: View {
                     LazyHStack(spacing: 8) {
                         ForEach(badges, id: \.self) { id in
                             let entity = entities[id]
-                            EntityBadge(entity: entity, id: id, name: section.tileNames?[.badge(id)] ?? entity?.name ?? id)
+                            EntityBadge(entity: entity, id: id, name: section.tileNames?[.badge(id)] ?? model.tileName(for: id))
                         }
                     }
                 }
@@ -386,7 +391,7 @@ private struct DashboardPage: View {
                             let entity = entities[progress.entityID]
                             let start = progress.eta?.startEntityID.flatMap { entities[$0]?.state }
                             let reading = entity.flatMap { progress.reading(for: $0.state, unit: $0.attributes.unit, startState: start) }
-                            ProgressTile(name: name ?? entity?.name ?? progress.entityID, reading: reading, isETA: progress.eta != nil)
+                            ProgressTile(name: name ?? model.tileName(for: progress.entityID), reading: reading, isETA: progress.eta != nil)
                         }
                     }
                 }
@@ -404,7 +409,7 @@ private struct DashboardPage: View {
     @ViewBuilder
     private func accessory(_ id: Entity.ID, name: String?, modeEntityID: Entity.ID?, subtitle: String? = nil) -> some View {
         if let entity = model.entities[id] {
-            AccessoryTile(entity: entity, name: name ?? entity.name, online: model.isOnline, busy: model.isCommandPending(for: id), subtitle: subtitle) {
+            AccessoryTile(entity: entity, name: name ?? model.tileName(for: id), online: model.isOnline, busy: model.isCommandPending(for: id), subtitle: subtitle) {
                 showAccessory(id, name, modeEntityID)
             } send: { action in
                 Task { await model.send(action, to: id) }

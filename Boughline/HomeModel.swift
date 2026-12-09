@@ -11,6 +11,8 @@ final class HomeModel {
     private(set) var entities: [String: Entity] = [:]
     private(set) var catalog: [Entity.ID: Entity]?
     private(set) var catalogError: String?
+    private(set) var entityNames: [Entity.ID: String] = [:]
+    @ObservationIgnored private var resolvedEntityNames: Set<Entity.ID> = []
     private(set) var hasStateSnapshot = false
     private(set) var recommendationSources: HomeRecommendationSources?
     private(set) var accessoryUsage: [Entity.ID: AccessoryUse] = [:]
@@ -211,6 +213,8 @@ final class HomeModel {
         catalogTask?.cancel()
         catalogTask = nil
         catalog = nil
+        entityNames = [:]
+        resolvedEntityNames = []
         recommendationSources = nil
         catalogError = nil
         entities = [:]
@@ -239,6 +243,20 @@ final class HomeModel {
         }
         catalogTask = task
         await task.value
+    }
+
+    func loadEntityNames(for ids: Set<Entity.ID>) async {
+        let missing = ids.subtracting(resolvedEntityNames)
+        guard !missing.isEmpty, credentials != nil else { return }
+        let session = sessionID
+        guard let names = try? await withClient({ try await $0.entityNames(for: missing.sorted()) }),
+              session == sessionID, !Task.isCancelled else { return }
+        entityNames.merge(names) { _, latest in latest }
+        resolvedEntityNames.formUnion(missing)
+    }
+
+    func tileName(for id: Entity.ID) -> String {
+        entityNames[id] ?? entities[id]?.name ?? id
     }
 
     var dashboardScope: EntityScope {

@@ -555,6 +555,7 @@ final class FixtureServer: Sendable {
             var entries: [String: Any] = [:]
             for entity in entities {
                 switch entity {
+                case "sensor.printer_print_status": entries[entity] = ["original_name": "Print status"]
                 case "vacuum.rover": entries[entity] = ["platform": "fixture_robot", "translation_key": "rover"]
                 case "select.rover_mode": entries[entity] = ["platform": "fixture_modes", "translation_key": "cleaning_mode"]
                 default: entries[entity] = NSNull()

@@ -7,7 +7,7 @@ extension BoughlineUITests {
         let server = try FixtureServer()
         let app = XCUIApplication()
         defer { app.terminate() }
-        server.setExternalEntity(id: "sensor.printer_print_status", name: "3D Printer")
+        server.setExternalEntity(id: "sensor.printer_print_status", name: "3D Printer Print status")
         server.setExternalEntity(id: "sensor.printer_end_time", name: "Printer end time")
         server.setExternalEntity(id: "calendar.trash_collection", name: "Trash Collection")
         server.setExternalEntity(id: "switch.workbench", name: "Workbench")
@@ -31,6 +31,8 @@ extension BoughlineUITests {
         XCTAssertFalse(printer.exists)
         server.setEntityState("sensor.printer_print_status", "printing")
         assertValue(printer, contains: "Printing · ETA")
+        let shortName = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Print status"), object: printer)
+        XCTAssertEqual(XCTWaiter.wait(for: [shortName], timeout: 5), .completed)
         server.setEntityState("light.desk", "on")
         assertValue(light, contains: "On")
         let power = app.buttons["power-light.desk"]
