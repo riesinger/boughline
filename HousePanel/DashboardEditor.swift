@@ -167,7 +167,7 @@ private struct SectionEditor: View {
     @State private var picker: PickerRoute?
 
     private enum PickerRoute: Hashable, Identifiable {
-        case entities(TileLane), link
+        case entities(TileLane), link, visibility(TileVisibilityTarget, title: String)
         var id: Self { self }
     }
 
@@ -179,25 +179,31 @@ private struct SectionEditor: View {
             }
             Section("Badges") {
                 ForEach(section.badges, id: \.self) { id in
-                    Label(model.entities[id]?.name ?? id, systemImage: model.entities[id]?.badgeSymbol ?? "questionmark.circle")
+                    visibilityRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.badgeSymbol ?? "questionmark.circle", target: .badge(id))
                 }
                 .onMove { section.badges.move(fromOffsets: $0, toOffset: $1) }
-                .onDelete { section.badges.remove(atOffsets: $0) }
+                .onDelete { offsets in
+                    for index in offsets { section.visibility?[.badge(section.badges[index])] = nil }
+                    section.badges.remove(atOffsets: offsets)
+                }
                 Button("Add badges", systemImage: "plus") { picker = .entities(.badges) }
             }
             Section("Tiles") {
                 ForEach(section.tiles) { tile in
                     switch tile {
                     case let .entity(id):
-                        Label(model.entities[id]?.name ?? id, systemImage: model.entities[id]?.kind.symbol ?? "questionmark.circle")
+                        visibilityRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.kind.symbol ?? "questionmark.circle", target: .tile(tile))
                     case let .link(destination):
                         if let target = destination.describe(in: tabs) {
-                            Label(target.title, systemImage: "arrow.up.right")
+                            visibilityRow(target.title, symbol: "arrow.up.right", target: .tile(tile))
                         }
                     }
                 }
                 .onMove { section.tiles.move(fromOffsets: $0, toOffset: $1) }
-                .onDelete { section.tiles.remove(atOffsets: $0) }
+                .onDelete { offsets in
+                    for index in offsets { section.visibility?[.tile(section.tiles[index])] = nil }
+                    section.tiles.remove(atOffsets: offsets)
+                }
                 Button("Add controls", systemImage: "plus") { picker = .entities(.controls) }
                 Button("Add link", systemImage: "arrow.up.right") { picker = .link }
             }
@@ -219,8 +225,38 @@ private struct SectionEditor: View {
                 LinkDestinationPicker(tabs: tabs, source: section.id, existing: Set(section.tiles)) {
                     section.tiles.append(.link($0))
                 }
+            case let .visibility(target, title):
+                TileVisibilityEditor(title: title, model: model, rule: section.visibility?[target]) { rule in
+                    if let rule {
+                        if section.visibility == nil { section.visibility = [:] }
+                        section.visibility?[target] = rule
+                    } else {
+                        section.visibility?[target] = nil
+                    }
+                }
             }
         }
+    }
+
+    private func visibilityRow(_ name: String, symbol: String, target: TileVisibilityTarget) -> some View {
+        let effect = section.visibility?[target]?.effect
+        let summary = effect == .showWhen ? "Show when" : effect == .hideWhen ? "Hide when" : "Always"
+        return Button {
+            picker = .visibility(target, title: name)
+        } label: {
+            HStack {
+                Label(name, systemImage: symbol).foregroundStyle(.primary)
+                Spacer()
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Visibility for \(name)")
+        .accessibilityValue(summary)
     }
 }
 

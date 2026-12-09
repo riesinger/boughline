@@ -199,12 +199,20 @@ private struct DashboardPage: View {
     }
 
     private func group(_ section: DashboardSection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let entities = model.entities
+        func isVisible(_ target: TileVisibilityTarget) -> Bool {
+            guard let rule = section.visibility?[target] else { return true }
+            return rule.isVisible(state: entities[rule.entityID]?.state)
+        }
+        let badges = section.visibility?.isEmpty == false ? section.badges.filter { isVisible(.badge($0)) } : section.badges
+        let tiles = section.visibility?.isEmpty == false ? section.tiles.filter { isVisible(.tile($0)) } : section.tiles
+
+        return VStack(alignment: .leading, spacing: 12) {
             heading(section.name)
-            if !section.badges.isEmpty {
+            if !badges.isEmpty {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
-                        ForEach(section.badges, id: \.self) { id in
+                        ForEach(badges, id: \.self) { id in
                             EntityBadge(entity: model.entities[id], id: id)
                         }
                     }
@@ -212,9 +220,9 @@ private struct DashboardPage: View {
                 .scrollIndicators(.hidden)
                 .accessibilityLabel("Readings")
             }
-            if !section.tiles.isEmpty {
+            if !tiles.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)], spacing: 10) {
-                    ForEach(section.tiles) { tile in
+                    ForEach(tiles) { tile in
                         switch tile {
                         case let .entity(id): accessory(id)
                         case let .link(destination):

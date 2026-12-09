@@ -16,6 +16,9 @@ struct Dashboard: Codable {
                     guard case let .link(destination) = tile else { return false }
                     return !destinations.contains(destination)
                 }
+                tabs[tab].sections[section].visibility = tabs[tab].sections[section].visibility?.filter { target, _ in
+                    if case let .tile(.link(destination)) = target { destinations.contains(destination) } else { true }
+                }
             }
         }
     }
@@ -66,6 +69,7 @@ struct DashboardSection: Codable, Identifiable {
     var name: String
     var badges: [String] = []
     var tiles: [DashboardTile] = []
+    var visibility: [TileVisibilityTarget: TileVisibility]?
 
     var isEmpty: Bool { badges.isEmpty && tiles.isEmpty }
     var entityIDs: Set<String> {
@@ -80,6 +84,57 @@ enum DashboardTile: Codable, Hashable, Identifiable {
     case link(DashboardDestination)
 
     var id: Self { self }
+}
+
+enum TileVisibilityTarget: Codable, Hashable {
+    case badge(String)
+    case tile(DashboardTile)
+}
+
+struct TileVisibility: Codable {
+    enum Effect: String, Codable {
+        case showWhen, hideWhen
+    }
+
+    enum Comparison: String, Codable, CaseIterable {
+        case equals, differs, greater, less
+
+        var title: String {
+            switch self {
+            case .equals: "Is"
+            case .differs: "Is not"
+            case .greater: "Is above"
+            case .less: "Is below"
+            }
+        }
+
+        func accepts(_ value: String) -> Bool {
+            switch self {
+            case .equals, .differs: !value.isEmpty
+            case .greater, .less: Double(value)?.isFinite == true
+            }
+        }
+
+        func matches(_ state: String, _ value: String) -> Bool {
+            switch self {
+            case .equals: return state == value
+            case .differs: return state != value
+            case .greater, .less:
+                guard let actual = Double(state), actual.isFinite, let threshold = Double(value) else { return false }
+                return self == .greater ? actual > threshold : actual < threshold
+            }
+        }
+    }
+
+    let effect: Effect
+    let entityID: String
+    let comparison: Comparison
+    let value: String
+
+    func isVisible(state: String?) -> Bool {
+        let matches = state.map { comparison.matches($0, value) } ?? false
+        return effect == .showWhen ? matches : !matches
+    }
 }
 
 struct DashboardDestination: Codable, Hashable {

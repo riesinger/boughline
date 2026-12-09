@@ -353,6 +353,7 @@ final class FixtureServer: Sendable {
               var attributes = entity["attributes"] as? [String: Any] else { return nil }
         switch (id, action) {
         case ("switch.fan", "switch/turn_on"): entity["state"] = "on"
+        case ("switch.fan", "switch/turn_off"): entity["state"] = "off"
         case ("light.desk", "light/turn_on"):
             entity["state"] = "on"
             let percent = data["brightness_pct"] as? Int ?? 40

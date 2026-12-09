@@ -188,6 +188,73 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
+    func testTileVisibilityFollowsEntityStateAndSurvivesRelaunch() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        fillConnection(app, address: server.address, token: FixtureServer.token)
+        app.buttons["Connect"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
+        dismissPasswordPrompt(in: app)
+
+        press("Dashboard options", in: app)
+        press("Edit dashboard", in: app)
+        press("Add tab", in: app)
+        press("edit-section-Accessories", in: app)
+        press("Add controls", in: app)
+        press("pick-light.desk", in: app)
+        press("pick-switch.fan", in: app)
+        press("add-selected", in: app)
+        press("Add badges", in: app)
+        press("pick-sensor.room_temperature", in: app)
+        press("add-selected", in: app)
+        press("Add link", in: app)
+        press("Open Home tab", in: app)
+
+        for (tile, effect, value) in [
+            ("Desk lamp", "Hide when", "off"),
+            ("Room temperature", "Show when", "on"),
+            ("Home", "Hide when", "on"),
+        ] {
+            press("Visibility for \(tile)", in: app)
+            app.buttons[effect].tap()
+            press("visibility-choose-entity", in: app)
+            press("visibility-entity-switch.fan", in: app)
+            if value == "on" {
+                let state = app.textFields["visibility-value"]
+                state.tap()
+                state.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "off".count) + value)
+            }
+            if tile == "Room temperature" { attachScreenshot(of: app, named: "Tile visibility rule") }
+            press("save-visibility", in: app)
+        }
+        press("save-dashboard", in: app)
+
+        let lamp = app.buttons["accessory-light.desk"]
+        let badge = app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch
+        let link = app.buttons["Open Home"]
+        XCTAssertTrue(link.waitForExistence(timeout: 4))
+        XCTAssertFalse(lamp.exists)
+        XCTAssertFalse(badge.exists)
+        press("power-switch.fan", in: app)
+        XCTAssertTrue(lamp.waitForExistence(timeout: 6))
+        assertLabel(badge, "21.5")
+        XCTAssertFalse(link.exists)
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(lamp.waitForExistence(timeout: 6))
+        assertLabel(badge, "21.5")
+        XCTAssertFalse(link.exists)
+        press("power-switch.fan", in: app)
+        XCTAssertTrue(link.waitForExistence(timeout: 6))
+        XCTAssertFalse(lamp.exists)
+        XCTAssertFalse(badge.exists)
+    }
+
+    @MainActor
     private func attachScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name
