@@ -1,6 +1,41 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%lld lights on": {
+      "localizations": {
+        "de": { "variations": { "plural": {
+          "one": { "stringUnit": { "state": "translated", "value": "%lld Licht an" } },
+          "other": { "stringUnit": { "state": "translated", "value": "%lld Lichter an" } }
+        } } },
+        "en": { "variations": { "plural": {
+          "one": { "stringUnit": { "state": "translated", "value": "%lld light on" } },
+          "other": { "stringUnit": { "state": "translated", "value": "%lld lights on" } }
+        } } }
+      }
+    },
+    "Add lights overview": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Lichtübersicht hinzufügen" } } } },
+    "Add progress tile": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Fortschrittskachel hinzufügen" } } } },
+    "Cleaning mode": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Reinigungsmodus" } } } },
+    "Lights": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Lichter" } } } },
+    "Link a Home Assistant select entity if this vacuum has separate modes such as vacuuming and mopping.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Verknüpfe eine Auswahl-Entität aus Home Assistant, wenn der Saugroboter separate Modi wie Saugen und Wischen hat." } } } },
+    "Maximum": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Maximum" } } } },
+    "Minimum": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Minimum" } } } },
+    "Mode selector": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Modusauswahl" } } } },
+    "No options available": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Keine Optionen verfügbar" } } } },
+    "No reading": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Kein Messwert" } } } },
+    "None": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Keine" } } } },
+    "Numeric entity": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Numerische Entität" } } } },
+    "Offline": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Offline" } } } },
+    "Overview badges": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Übersichtsbadges" } } } },
+    "Progress": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Fortschritt" } } } },
+    "Progress range": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Fortschrittsbereich" } } } },
+    "Remove": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Entfernen" } } } },
+    "Suction power": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Saugkraft" } } } },
+    "Switch off all lights": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Alle Lichter ausschalten" } } } },
+    "Switches off all lights.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Schaltet alle Lichter aus." } } } },
+    "Switching off all lights…": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Alle Lichter werden ausgeschaltet …" } } } },
+    "The minimum is 0% and the maximum is 100%.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Das Minimum entspricht 0 %, das Maximum 100 %." } } } },
+    "Waiting for a light command…": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Wartet auf einen laufenden Lichtbefehl …" } } } },
     "Amber": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Bernstein" } } } },
     "Apply color": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Farbe anwenden" } } } },
     "Apply temperature": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Farbtemperatur anwenden" } } } },

@@ -13,6 +13,7 @@ final class HomeModel {
     private(set) var layoutRevision = 0
     private(set) var link: Link = .checking
     private(set) var pending: Set<String> = []
+    private(set) var isTurningOffAllLights = false
     private(set) var sessionID = UUID()
     private(set) var startupError: String?
     var commandError: String?
@@ -31,6 +32,20 @@ final class HomeModel {
     var isOnline: Bool {
         if case .online = link { return true }
         return false
+    }
+
+    var lightsOnCount: Int {
+        entities.values.reduce(into: 0) { count, entity in
+            if entity.state == "on", entity.id.hasPrefix("light.") { count += 1 }
+        }
+    }
+
+    var canTurnOffAllLights: Bool {
+        isOnline && !isTurningOffAllLights && !pending.contains { $0.hasPrefix("light.") }
+    }
+
+    func isCommandPending(for id: Entity.ID) -> Bool {
+        pending.contains(id) || (isTurningOffAllLights && id.hasPrefix("light."))
     }
 
     var needsSignIn: Bool { server != nil && credentials == nil }
@@ -83,6 +98,7 @@ final class HomeModel {
         server = nil
         entities = [:]
         pending = []
+        isTurningOffAllLights = false
         refreshID = nil
         link = .checking
         if let previous, let oauth = previous.oauth {
@@ -105,6 +121,7 @@ final class HomeModel {
         startupError = nil
         refreshID = nil
         pending = []
+        isTurningOffAllLights = false
         let data = UserDefaults.standard.data(forKey: dashboardKey(credentials.url))
         let saved = data.flatMap { try? JSONDecoder().decode(Dashboard.self, from: $0) }
         dashboard = if let saved, !saved.tabs.isEmpty { saved } else { Dashboard() }
@@ -142,11 +159,27 @@ final class HomeModel {
 
     func send(_ action: DeviceAction, to id: Entity.ID) async {
         guard let entity = entities[id], isOnline, entity.isAvailable,
-              pending.insert(id).inserted else { return }
+              !isCommandPending(for: id) else { return }
+        pending.insert(id)
         let session = sessionID
         defer { if session == sessionID { pending.remove(id) } }
+        await runCommand(named: entity.name, session: session) { try await $0.send(action, to: entity) }
+    }
+
+    func turnOffAllLights() async {
+        guard canTurnOffAllLights else { return }
+        isTurningOffAllLights = true
+        let session = sessionID
+        defer { if session == sessionID { isTurningOffAllLights = false } }
+        await runCommand(named: String(localized: "Switch off all lights"), session: session) {
+            try await $0.turnOffAllLights()
+        }
+    }
+
+    private func runCommand(named name: String, session: UUID,
+                            _ operation: (HomeAssistantClient) async throws -> [Entity]) async {
         do {
-            let changed = try await withClient { try await $0.send(action, to: entity) }
+            let changed = try await withClient(operation)
             guard session == sessionID else { return }
             commandRevision += 1
             for state in changed { entities[state.id] = state }
@@ -154,7 +187,7 @@ final class HomeModel {
         } catch {
             guard session == sessionID else { return }
             if needsSignIn { return }
-            commandError = String(localized: "\(entity.name): \(error.localizedDescription)")
+            commandError = String(localized: "\(name): \(error.localizedDescription)")
             await refresh()
         }
     }

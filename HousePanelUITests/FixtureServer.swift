@@ -28,17 +28,24 @@ final class FixtureServer: Sendable {
         var roomCleaningRequests: [[String]] = []
         var lightColorRequests: [[Int]] = []
         var lightTemperatureRequests: [Int] = []
+        var allLightsOffRequests = 0
+        var failNextAllLightsOff = false
+        var vacuumFanSpeedRequests: [String] = []
+        var vacuumModeRequests: [String] = []
         init() {
             add("light.desk", "Desk lamp", "off", ["supported_color_modes": ["brightness"]])
             add("light.accent", "Accent light", "off", ["supported_color_modes": ["rgb", "color_temp"],
                 "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 5000])
             add("switch.fan", "Desk fan", "off")
             add("switch.unavailable", "Unplugged fan", "unavailable")
-            add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 16 + 16384])
+            add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 16 + 32 + 16384,
+                "fan_speed": "Quiet", "fan_speed_list": ["Quiet", "Turbo+"]])
             add("vacuum.basic", "Basic vacuum", "docked", ["supported_features": 8192])
+            add("select.rover_mode", "Rover cleaning mode", "Vacuum", ["options": ["Vacuum", "Mop & Vacuum"]])
             add("cover.roller", "Roller shade", "closed", ["device_class": "shade", "supported_features": 15, "current_position": 0])
             add("cover.garage", "Garage door", "closed", ["device_class": "garage", "supported_features": 3])
             add("sensor.room_temperature", "Room temperature", "21.5", ["device_class": "temperature", "unit_of_measurement": "°C"])
+            add("sensor.cycle_progress", "Cycle progress", "25", ["unit_of_measurement": "%"])
         }
 
         private func add(_ id: String, _ name: String, _ value: String, _ extra: [String: Any] = [:]) {
@@ -92,6 +99,16 @@ final class FixtureServer: Sendable {
     var roomCleaningRequests: [[String]] { queue.sync { state.roomCleaningRequests } }
     var lightColorRequests: [[Int]] { queue.sync { state.lightColorRequests } }
     var lightTemperatureRequests: [Int] { queue.sync { state.lightTemperatureRequests } }
+    var allLightsOffRequests: Int { queue.sync { state.allLightsOffRequests } }
+    func failNextAllLightsOff() { queue.sync { state.failNextAllLightsOff = true } }
+    var vacuumFanSpeedRequests: [String] { queue.sync { state.vacuumFanSpeedRequests } }
+    var vacuumModeRequests: [String] { queue.sync { state.vacuumModeRequests } }
+
+    func setEntityState(_ id: String, _ value: String) {
+        queue.sync { state.entities[id]?["state"] = value }
+    }
+
+    func entityState(_ id: String) -> String? { queue.sync { state.entities[id]?["state"] as? String } }
 
     private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, done, error in
@@ -145,10 +162,26 @@ final class FixtureServer: Sendable {
             status = "200 OK"
             reply = Array(state.entities.values)
         } else if request.count >= 2, request[0] == "POST", request[1].hasPrefix("\(basePath)/api/services/"),
-                  let data = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-                  let entity = perform(String(request[1].dropFirst(basePath.count + "/api/services/".count)), data: data) {
-            status = "200 OK"
-            reply = [entity]
+                  let data = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            let action = String(request[1].dropFirst(basePath.count + "/api/services/".count))
+            if action == "light/turn_off", data["entity_id"] as? String == "all" {
+                if state.failNextAllLightsOff {
+                    state.failNextAllLightsOff = false
+                    status = "503 Service Unavailable"
+                } else {
+                    status = "200 OK"
+                    state.allLightsOffRequests += 1
+                    for id in state.entities.keys.filter({ $0.hasPrefix("light.") }) where state.entities[id]?["state"] as? String == "on" {
+                        state.entities[id]?["state"] = "off"
+                        if let entity = state.entities[id] { reply.append(entity) }
+                    }
+                }
+            } else if let entity = perform(action, data: data) {
+                status = "200 OK"
+                reply = [entity]
+            } else {
+                status = "404 Not Found"
+            }
         } else {
             status = "404 Not Found"
         }
@@ -381,6 +414,15 @@ final class FixtureServer: Sendable {
         case ("vacuum.rover", "vacuum/start"): entity["state"] = "cleaning"
         case ("vacuum.rover", "vacuum/pause"): entity["state"] = "paused"
         case ("vacuum.rover", "vacuum/return_to_base"): entity["state"] = "returning"
+        case ("vacuum.rover", "vacuum/set_fan_speed"):
+            guard let speed = data["fan_speed"] as? String,
+                  (attributes["fan_speed_list"] as? [String])?.contains(speed) == true else { return nil }
+            state.vacuumFanSpeedRequests.append(speed)
+            attributes["fan_speed"] = speed
+        case ("select.rover_mode", "select/select_option"):
+            guard let mode = data["option"] as? String, (attributes["options"] as? [String])?.contains(mode) == true else { return nil }
+            state.vacuumModeRequests.append(mode)
+            entity["state"] = mode
         case ("vacuum.rover", "vacuum/clean_area"):
             guard let rooms = data["cleaning_area_id"] as? [String], !rooms.isEmpty,
                   rooms.allSatisfy({ state.roomMapping[$0]?.isEmpty == false }) else { return nil }

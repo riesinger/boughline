@@ -18,7 +18,7 @@ private struct DashboardView: View {
     @State private var jump: DashboardJump?
 
     private enum Sheet: Hashable, Identifiable {
-        case connection, editor, editTab(DashboardTab.ID), accessory(Entity.ID, name: String?)
+        case connection, editor, editTab(DashboardTab.ID), accessory(Entity.ID, name: String?, modeEntityID: Entity.ID?)
         var id: Self { self }
     }
 
@@ -53,8 +53,8 @@ private struct DashboardView: View {
             case .connection: ConnectionView(model: model)
             case .editor: DashboardEditor(model: model)
             case let .editTab(id): DashboardEditor(model: model, startTab: id)
-            case let .accessory(id, name):
-                AccessoryDetail(model: model, id: id, name: name)
+            case let .accessory(id, name, modeEntityID):
+                AccessoryDetail(model: model, id: id, name: name, modeEntityID: modeEntityID)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .commandErrorAlert(model)
@@ -76,8 +76,8 @@ private struct DashboardView: View {
                     NavigationStack {
                         DashboardPage(model: model, tabID: tab.id, jump: $jump) {
                             sheet = .editTab(tab.id)
-                        } showAccessory: { id, name in
-                            sheet = .accessory(id, name: name)
+                        } showAccessory: { id, name, modeEntityID in
+                            sheet = .accessory(id, name: name, modeEntityID: modeEntityID)
                         } openLink: { destination in
                             jump = DashboardJump(destination: destination)
                             model.select(destination.tabID)
@@ -143,7 +143,7 @@ private struct DashboardPage: View {
     let tabID: DashboardTab.ID
     @Binding var jump: DashboardJump?
     let editTab: () -> Void
-    let showAccessory: (Entity.ID, String?) -> Void
+    let showAccessory: (Entity.ID, String?, Entity.ID?) -> Void
     let openLink: (DashboardDestination) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -163,7 +163,11 @@ private struct DashboardPage: View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
-                    if tab.sections.count == 1, let section = tab.sections.first, section.isEmpty {
+                    if let overview = tab.lightsOverview,
+                       overview.rule.map({ $0.isVisible(state: model.entities[$0.entityID]?.state) }) ?? true {
+                        LightsOverviewBadge(model: model, name: overview.name ?? LightsOverviewOptions.title)
+                    }
+                    if tab.lightsOverview == nil, tab.sections.count == 1, let section = tab.sections.first, section.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             heading(section.name)
                             ContentUnavailableView {
@@ -209,7 +213,7 @@ private struct DashboardPage: View {
             return rule.isVisible(state: entities[rule.entityID]?.state)
         }
         let badges = section.visibility?.isEmpty == false ? section.badges.filter { isVisible(.badge($0)) } : section.badges
-        let tiles = section.visibility?.isEmpty == false ? section.tiles.filter { isVisible(.tile($0)) } : section.tiles
+        let tiles = section.visibility?.isEmpty == false ? section.tiles.filter { isVisible($0.id) } : section.tiles
 
         return VStack(alignment: .leading, spacing: 12) {
             heading(section.name)
@@ -228,13 +232,16 @@ private struct DashboardPage: View {
             if !tiles.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)], spacing: 10) {
                     ForEach(tiles) { tile in
-                        let name = section.tileNames?[.tile(tile)]
+                        let name = section.tileNames?[tile.id]
                         switch tile {
-                        case let .entity(id): accessory(id, name: name)
+                        case let .entity(id): accessory(id, name: name, modeEntityID: section.vacuumModeSources?[id])
                         case let .link(destination):
                             if let target = destination.describe(in: model.dashboard.tabs) {
                                 linkTile(title: name ?? target.title, subtitle: target.subtitle, symbol: target.symbol) { openLink(destination) }
                             }
+                        case let .progress(progress):
+                            let entity = entities[progress.entityID]
+                            ProgressTile(name: name ?? entity?.name ?? progress.entityID, fraction: entity.flatMap { progress.fraction(for: $0.state) })
                         }
                     }
                 }
@@ -250,10 +257,10 @@ private struct DashboardPage: View {
     }
 
     @ViewBuilder
-    private func accessory(_ id: Entity.ID, name: String?) -> some View {
+    private func accessory(_ id: Entity.ID, name: String?, modeEntityID: Entity.ID?) -> some View {
         if let entity = model.entities[id] {
-            AccessoryTile(entity: entity, name: name ?? entity.name, online: model.isOnline, busy: model.pending.contains(id)) {
-                showAccessory(id, name)
+            AccessoryTile(entity: entity, name: name ?? entity.name, online: model.isOnline, busy: model.isCommandPending(for: id)) {
+                showAccessory(id, name, modeEntityID)
             } send: { action in
                 Task { await model.send(action, to: id) }
             }

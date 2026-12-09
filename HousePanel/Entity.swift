@@ -35,6 +35,9 @@ struct Entity: Decodable, Identifiable, Sendable {
         let maximumColorTemperature: Int?
         let brightness: Int?
         let position: Int?
+        let fanSpeed: String?
+        let fanSpeedList: [String]?
+        let options: [String]?
         let features: Int
 
         private enum CodingKeys: String, CodingKey {
@@ -42,6 +45,7 @@ struct Entity: Decodable, Identifiable, Sendable {
             case colorModes = "supported_color_modes", brightness, position = "current_position"
             case rgbColor = "rgb_color", colorTemperature = "color_temp_kelvin"
             case minimumColorTemperature = "min_color_temp_kelvin", maximumColorTemperature = "max_color_temp_kelvin"
+            case fanSpeed = "fan_speed", fanSpeedList = "fan_speed_list", options
             case features = "supported_features"
         }
 
@@ -57,6 +61,9 @@ struct Entity: Decodable, Identifiable, Sendable {
             maximumColorTemperature = try? container.decode(Int.self, forKey: .maximumColorTemperature)
             brightness = try? container.decode(Int.self, forKey: .brightness)
             position = try? container.decode(Int.self, forKey: .position)
+            fanSpeed = try? container.decode(String.self, forKey: .fanSpeed)
+            fanSpeedList = try? container.decode([String].self, forKey: .fanSpeedList)
+            options = try? container.decode([String].self, forKey: .options)
             features = (try? container.decode(Int.self, forKey: .features)) ?? 0
         }
     }
@@ -162,6 +169,7 @@ struct Entity: Decodable, Identifiable, Sendable {
     }
 
     var supportsRoomCleaning: Bool { kind == .vacuum && hasFeature(16384) }
+    var supportsVacuumFanSpeed: Bool { kind == .vacuum && hasFeature(32) }
 
     var actions: [DeviceAction] {
         switch kind {
@@ -196,6 +204,7 @@ enum DeviceAction: Hashable, Sendable {
     case turnOn, turnOff, brightness(Int), start, pause, stopVacuum, dock
     case lightColor(LightRGB), colorTemperature(Int)
     case cleanRooms([VacuumRoom.ID])
+    case fanSpeed(String), selectOption(String)
     case open, close, stopShade, position(Int)
 
     var service: String {
@@ -207,6 +216,8 @@ enum DeviceAction: Hashable, Sendable {
         case .stopVacuum: "stop"
         case .dock: "return_to_base"
         case .cleanRooms: "clean_area"
+        case .fanSpeed: "set_fan_speed"
+        case .selectOption: "select_option"
         case .open: "open_cover"
         case .close: "close_cover"
         case .stopShade: "stop_cover"
@@ -220,6 +231,8 @@ enum DeviceAction: Hashable, Sendable {
         case let .colorTemperature(kelvin): ("color_temp_kelvin", kelvin)
         case let .position(value): ("position", value)
         case let .cleanRooms(ids): ("cleaning_area_id", ids)
+        case let .fanSpeed(speed): ("fan_speed", speed)
+        case let .selectOption(option): ("option", option)
         default: nil
         }
     }
@@ -235,6 +248,8 @@ enum DeviceAction: Hashable, Sendable {
         case .stopVacuum, .stopShade: "Stop"
         case .dock: "Dock"
         case .cleanRooms: "Clean rooms"
+        case .fanSpeed: "Suction power"
+        case .selectOption: "Cleaning mode"
         case .open: LocalizedStringResource("Open (shade action)", defaultValue: "Open")
         case .close: "Close"
         case .position: "Set position"
@@ -251,6 +266,8 @@ enum DeviceAction: Hashable, Sendable {
         case .stopVacuum, .stopShade: "stop.fill"
         case .dock: "arrow.uturn.down"
         case .cleanRooms: "square.grid.2x2"
+        case .fanSpeed: "fan"
+        case .selectOption: "list.bullet"
         case .open: "chevron.up"
         case .close: "chevron.down"
         case .position: "arrow.up.and.down"

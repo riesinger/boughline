@@ -138,6 +138,7 @@ struct AccessoryDetail: View {
     let model: HomeModel
     let id: Entity.ID
     let name: String?
+    var modeEntityID: Entity.ID? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
 
@@ -166,7 +167,7 @@ struct AccessoryDetail: View {
     }
 
     private func detail(_ entity: Entity) -> some View {
-        let busy = model.pending.contains(id)
+        let busy = model.isCommandPending(for: id)
         let actions = if entity.kind == .light || entity.kind == .switch {
             [entity.isOn ? DeviceAction.turnOff : .turnOn]
         } else {
@@ -231,6 +232,9 @@ struct AccessoryDetail: View {
                 }
             }
             .disabled(!model.isOnline || !entity.isAvailable || busy)
+            if entity.kind == .vacuum {
+                VacuumModeControls(model: model, vacuum: entity, modeEntityID: modeEntityID)
+            }
         }
         .frame(maxWidth: 480)
         .padding(.horizontal, 24)

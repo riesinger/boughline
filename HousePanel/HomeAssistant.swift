@@ -119,6 +119,11 @@ struct HomeAssistantClient: Sendable {
                                  body: JSONSerialization.data(withJSONObject: body))
     }
 
+    func turnOffAllLights() async throws -> [Entity] {
+        try await request(path: ["api", "services", "light", "turn_off"],
+                          body: JSONSerialization.data(withJSONObject: ["entity_id": "all"]))
+    }
+
     private func request(path: [String], body: Data? = nil) async throws -> [Entity] {
         let url = path.reduce(credentials.url) { $0.appending(path: $1, directoryHint: .notDirectory) }
         var request = URLRequest(url: url)

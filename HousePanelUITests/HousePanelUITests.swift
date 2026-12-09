@@ -408,6 +408,143 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
+    func testOverviewTurnsOffUnlistedLightsAndProgressTracksSensor() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        server.setEntityState("light.desk", "on")
+        server.setEntityState("light.accent", "on")
+        server.setEntityState("switch.fan", "on")
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        fillConnection(app, address: server.address, token: FixtureServer.token)
+        app.buttons["Connect"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
+        dismissPasswordPrompt(in: app)
+        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        press("Add lights overview", in: app)
+        press("edit-section-Accessories", in: app)
+        press("Add progress tile", in: app)
+        XCTAssertFalse(app.buttons["save-tile"].isEnabled)
+        press("progress-source", in: app)
+        XCTAssertFalse(app.buttons["progress-entity-switch.fan"].exists)
+        press("progress-entity-sensor.cycle_progress", in: app)
+
+        let maximum = app.textFields["progress-maximum"]
+        maximum.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        let clearDefault = String(repeating: XCUIKeyboardKey.delete.rawValue, count: "100".count)
+        maximum.typeText(clearDefault + "0")
+        XCTAssertEqual(maximum.value as? String, "0")
+        XCTAssertFalse(app.buttons["save-tile"].isEnabled)
+        maximum.typeText(XCUIKeyboardKey.delete.rawValue + "50")
+        press("save-tile", in: app)
+        press("save-dashboard", in: app)
+
+        let overview = app.buttons["lights-overview"]
+        let progress = app.descendants(matching: .any)["progress-tile"].firstMatch
+        assertValue(overview, contains: "2 lights on")
+        assertLabel(progress, "Cycle progress")
+        assertValue(progress, contains: "50%")
+        attachScreenshot(of: app, named: "Overview badge and progress")
+
+        server.failNextAllLightsOff()
+        press("lights-overview", in: app)
+        let alert = app.alerts["Command failed"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        alert.buttons["OK"].tap()
+        assertValue(overview, contains: "2 lights on")
+        XCTAssertEqual(server.entityState("light.accent"), "on")
+        press("lights-overview", in: app)
+        assertValue(overview, contains: "0 lights on")
+        XCTAssertEqual(server.allLightsOffRequests, 1)
+        XCTAssertEqual(server.entityState("light.desk"), "off")
+        XCTAssertEqual(server.entityState("light.accent"), "off")
+        XCTAssertEqual(server.entityState("switch.fan"), "on")
+
+        server.setEntityState("sensor.cycle_progress", "37.5")
+        assertValue(progress, contains: "75%")
+        server.setEntityState("sensor.cycle_progress", "120")
+        assertValue(progress, contains: "100%")
+        server.setEntityState("sensor.cycle_progress", "unavailable")
+        assertValue(progress, contains: "No reading")
+        server.setEntityState("sensor.cycle_progress", "25")
+        server.setEntityState("light.desk", "on")
+        app.terminate()
+        app.launch()
+        assertValue(overview, contains: "1 light on")
+        assertValue(progress, contains: "50%")
+
+        press("Dashboard options", in: app)
+        press("Edit dashboard", in: app)
+        press("Add tab", in: app)
+        press("save-dashboard", in: app)
+        XCTAssertTrue(app.tabBars.buttons["New tab"].isSelected)
+        XCTAssertFalse(overview.exists)
+        app.tabBars.buttons["Home"].tap()
+        assertValue(overview, contains: "1 light on")
+    }
+
+    @MainActor
+    func testVacuumModesUseNativeAndLinkedHomeAssistantOptions() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        fillConnection(app, address: server.address, token: FixtureServer.token)
+        app.buttons["Connect"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
+        dismissPasswordPrompt(in: app)
+        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        press("edit-section-Accessories", in: app)
+        press("Add controls", in: app)
+        press("pick-vacuum.rover", in: app)
+        press("pick-vacuum.basic", in: app)
+        press("add-selected", in: app)
+        press("save-dashboard", in: app)
+
+        press("accessory-vacuum.basic", in: app)
+        XCTAssertFalse(app.buttons["vacuum-mode"].exists)
+        XCTAssertFalse(app.buttons["vacuum-select-mode"].exists)
+        press("close-accessory", in: app)
+
+        let nativeMode = app.buttons["vacuum-mode"]
+        let linkedMode = app.buttons["vacuum-select-mode"]
+        press("accessory-vacuum.rover", in: app)
+        assertLabel(nativeMode, "Cleaning mode")
+        assertValue(nativeMode, contains: "Quiet")
+        press("vacuum-mode", in: app)
+        press("vacuum-mode-option-Turbo+", in: app)
+        assertValue(nativeMode, contains: "Turbo+")
+        XCTAssertEqual(server.vacuumFanSpeedRequests, ["Turbo+"])
+        press("close-accessory", in: app)
+
+        press("Add sections or tiles", in: app)
+        press("edit-section-Accessories", in: app)
+        press("Edit tile: Rover", in: app)
+        press("vacuum-mode-source", in: app)
+        press("mode-entity-select.rover_mode", in: app)
+        press("save-tile", in: app)
+        press("save-dashboard", in: app)
+
+        press("accessory-vacuum.rover", in: app)
+        assertLabel(linkedMode, "Cleaning mode")
+        assertValue(linkedMode, contains: "Vacuum")
+        assertLabel(nativeMode, "Suction power")
+        attachScreenshot(of: app, named: "Vacuum mode dropdowns")
+        press("vacuum-select-mode", in: app)
+        press("vacuum-select-mode-option-Mop & Vacuum", in: app)
+        assertValue(linkedMode, contains: "Mop & Vacuum")
+        XCTAssertEqual(server.vacuumModeRequests, ["Mop & Vacuum"])
+        XCTAssertEqual(server.vacuumFanSpeedRequests, ["Turbo+"])
+        app.terminate()
+        app.launch()
+        press("accessory-vacuum.rover", in: app)
+        assertValue(linkedMode, contains: "Mop & Vacuum")
+        assertValue(nativeMode, contains: "Turbo+")
+    }
+
+    @MainActor
     private func attachScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name

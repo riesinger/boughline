@@ -67,7 +67,7 @@ struct DashboardEditor: View {
         switch route {
         case let .tab(id):
             if let index = draft.tabs.firstIndex(where: { $0.id == id }) {
-                TabEditor(tab: $draft.tabs[index]) {
+                TabEditor(tab: $draft.tabs[index], model: model) {
                     draft.removeDanglingLinks()
                 } addSection: {
                     let section = DashboardSection(defaultName: .newSection)
@@ -118,8 +118,10 @@ struct DashboardEditor: View {
 
 private struct TabEditor: View {
     @Binding var tab: DashboardTab
+    let model: HomeModel
     let pruneLinks: () -> Void
     let addSection: () -> Void
+    @State private var editLightsOverview = false
 
     var body: some View {
         List {
@@ -149,10 +151,35 @@ private struct TabEditor: View {
             } footer: {
                 Text("Each section has its own heading, badges, accessory controls, and links.")
             }
+            Section("Overview badges") {
+                if let overview = tab.lightsOverview {
+                    Button {
+                        editLightsOverview = true
+                    } label: {
+                        Label(overview.name ?? LightsOverviewOptions.title, systemImage: "lightbulb")
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            tab.lightsOverview = nil
+                        } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                    }
+                } else {
+                    Button("Add lights overview", systemImage: "plus") { tab.lightsOverview = LightsOverviewOptions() }
+                }
+            }
         }
         .navigationTitle("Edit tab")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .primaryAction) { EditButton() } }
+        .sheet(isPresented: $editLightsOverview) {
+            if let overview = tab.lightsOverview {
+                TileEditor(sourceName: LightsOverviewOptions.title, name: overview.name, model: model, rule: overview.rule) { name, rule, _ in
+                    tab.lightsOverview = LightsOverviewOptions(name: name, rule: rule)
+                }
+            }
+        }
     }
 }
 
@@ -168,6 +195,7 @@ private struct SectionEditor: View {
 
     private enum PickerRoute: Hashable, Identifiable {
         case entities(TileLane), link, tile(DashboardTileKey, sourceName: String)
+        case newProgress(UUID)
         var id: Self { self }
     }
 
@@ -192,20 +220,23 @@ private struct SectionEditor: View {
                 ForEach(section.tiles) { tile in
                     switch tile {
                     case let .entity(id):
-                        tileRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.kind.symbol ?? "questionmark.circle", key: .tile(tile))
+                        tileRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.kind.symbol ?? "questionmark.circle", key: tile.id)
                     case let .link(destination):
                         if let target = destination.describe(in: tabs) {
-                            tileRow(target.title, symbol: "arrow.up.right", key: .tile(tile))
+                            tileRow(target.title, symbol: "arrow.up.right", key: tile.id)
                         }
+                    case let .progress(progress):
+                        tileRow(model.entities[progress.entityID]?.name ?? progress.entityID, symbol: "chart.bar.xaxis", key: tile.id)
                     }
                 }
                 .onMove { section.tiles.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { offsets in
-                    for index in offsets { section.removeSettings(for: .tile(section.tiles[index])) }
+                    for index in offsets { section.removeSettings(for: section.tiles[index].id) }
                     section.tiles.remove(atOffsets: offsets)
                 }
                 Button("Add controls", systemImage: "plus") { picker = .entities(.controls) }
                 Button("Add link", systemImage: "arrow.up.right") { picker = .link }
+                Button("Add progress tile", systemImage: "chart.bar.xaxis") { picker = .newProgress(UUID()) }
             }
         }
         .navigationTitle("Edit section")
@@ -226,12 +257,47 @@ private struct SectionEditor: View {
                     section.tiles.append(.link($0))
                 }
             case let .tile(key, sourceName):
-                TileEditor(sourceName: sourceName, name: section.tileNames?[key], model: model, rule: section.visibility?[key]) { name, rule in
-                    if name != nil, section.tileNames == nil { section.tileNames = [:] }
-                    section.tileNames?[key] = name
-                    if rule != nil, section.visibility == nil { section.visibility = [:] }
-                    section.visibility?[key] = rule
+                settings(key: key, sourceName: sourceName, configuration: configuration(for: key))
+            case let .newProgress(id):
+                settings(key: .progress(id), sourceName: String(localized: "Progress"), configuration: .progress(DashboardProgress(id: id)))
+            }
+        }
+    }
+
+    private func configuration(for key: DashboardTileKey) -> TileEditor.Configuration {
+        switch key {
+        case let .tile(.entity(id)) where id.hasPrefix("vacuum."):
+            return .vacuum(section.vacuumModeSources?[id])
+        case .progress:
+            if case let .progress(progress)? = section.tiles.first(where: { $0.id == key }) {
+                return .progress(progress)
+            }
+            return .basic
+        default: return .basic
+        }
+    }
+
+    private func settings(key: DashboardTileKey, sourceName: String, configuration: TileEditor.Configuration) -> some View {
+        TileEditor(sourceName: sourceName, name: section.tileNames?[key], model: model, rule: section.visibility?[key],
+                   configuration: configuration) { name, rule, updated in
+            if name != nil, section.tileNames == nil { section.tileNames = [:] }
+            section.tileNames?[key] = name
+            if rule != nil, section.visibility == nil { section.visibility = [:] }
+            section.visibility?[key] = rule
+            switch updated {
+            case let .progress(progress):
+                let tile = DashboardTile.progress(progress)
+                if let index = section.tiles.firstIndex(where: { $0.id == key }) {
+                    section.tiles[index] = tile
+                } else {
+                    section.tiles.append(tile)
                 }
+            case let .vacuum(source):
+                if case let .tile(.entity(id)) = key {
+                    if source != nil, section.vacuumModeSources == nil { section.vacuumModeSources = [:] }
+                    section.vacuumModeSources?[id] = source
+                }
+            case .basic: break
             }
         }
     }

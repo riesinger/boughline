@@ -37,6 +37,7 @@ struct DashboardTab: Codable, Identifiable {
     private let defaultName: DashboardDefaultName
     var icon: String
     var sections: [DashboardSection]
+    var lightsOverview: LightsOverviewOptions?
 
     var name: String {
         get { customName ?? defaultName.title }
@@ -51,7 +52,7 @@ struct DashboardTab: Codable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, defaultName, icon, sections
+        case id, defaultName, icon, sections, lightsOverview
         case customName = "name"
     }
     private enum LegacyKeys: String, CodingKey { case badges, controls }
@@ -61,6 +62,7 @@ struct DashboardTab: Codable, Identifiable {
         id = try values.decode(UUID.self, forKey: .id)
         customName = try values.decodeIfPresent(String.self, forKey: .customName)
         defaultName = try values.decodeIfPresent(DashboardDefaultName.self, forKey: .defaultName) ?? .newTab
+        lightsOverview = try values.decodeIfPresent(LightsOverviewOptions.self, forKey: .lightsOverview)
         let symbol = try values.decode(String.self, forKey: .icon)
         if let sections = try values.decodeIfPresent([DashboardSection].self, forKey: .sections) {
             icon = symbol
@@ -81,6 +83,13 @@ struct DashboardTab: Codable, Identifiable {
     ]
 }
 
+struct LightsOverviewOptions: Codable {
+    var name: String?
+    var rule: TileVisibility?
+
+    static var title: String { String(localized: "Lights") }
+}
+
 struct DashboardSection: Codable, Identifiable {
     var id = UUID()
     var customName: String?
@@ -89,9 +98,10 @@ struct DashboardSection: Codable, Identifiable {
     var tiles: [DashboardTile] = []
     var visibility: [DashboardTileKey: TileVisibility]?
     var tileNames: [DashboardTileKey: String]?
+    var vacuumModeSources: [String: String]?
 
     private enum CodingKeys: String, CodingKey {
-        case id, defaultName, badges, tiles, visibility, tileNames
+        case id, defaultName, badges, tiles, visibility, tileNames, vacuumModeSources
         case customName = "name"
     }
 
@@ -110,6 +120,7 @@ struct DashboardSection: Codable, Identifiable {
     mutating func removeSettings(for key: DashboardTileKey) {
         visibility?[key] = nil
         tileNames?[key] = nil
+        if case let .tile(.entity(id)) = key { vacuumModeSources?[id] = nil }
     }
 
     fileprivate mutating func removeLinks(notIn destinations: Set<DashboardDestination>) {
@@ -128,13 +139,34 @@ struct DashboardSection: Codable, Identifiable {
 enum DashboardTile: Codable, Hashable, Identifiable {
     case entity(String)
     case link(DashboardDestination)
+    case progress(DashboardProgress)
 
-    var id: Self { self }
+    var id: DashboardTileKey {
+        if case let .progress(progress) = self { .progress(progress.id) } else { .tile(self) }
+    }
 }
 
 enum DashboardTileKey: Codable, Hashable {
     case badge(String)
     case tile(DashboardTile)
+    case progress(UUID)
+}
+
+struct DashboardProgress: Codable, Hashable {
+    let id: UUID
+    var entityID = ""
+    var minimum = 0.0
+    var maximum = 100.0
+
+    static func validRange(_ minimum: Double, _ maximum: Double) -> Bool {
+        maximum > minimum && (maximum - minimum).isFinite
+    }
+
+    func fraction(for state: String) -> Double? {
+        guard let value = Double(state), value.isFinite,
+              Self.validRange(minimum, maximum) else { return nil }
+        return (min(maximum, max(minimum, value)) - minimum) / (maximum - minimum)
+    }
 }
 
 struct TileVisibility: Codable {
