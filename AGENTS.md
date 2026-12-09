@@ -1,4 +1,4 @@
-# House Panel
+# Boughline
 
 ## iOS design
 
@@ -11,7 +11,7 @@
 
 - Run the simulator **headlessly by default**. Use `xcrun simctl` and `xcodebuild` to boot, install, launch, and test. Do not `open -a Simulator`, open `devices://` links, or bring a simulator window forward unless the user asks to see or use it.
 - Keep UI tests on a separate simulator from the user’s preview. Use the loopback Home Assistant fixture, not the user’s server or saved credentials. For visual verification, use `xcrun simctl io "$SIMULATOR_ID" screenshot` or inspect XCTest attachments without opening a window.
-- Use the `HousePanel` scheme in `HousePanel.xcodeproj`. Run the narrowest XCTest cases that cover the change and its callers. Keep `DerivedData` and `.xcresult` bundles out of commits.
+- Use the `Boughline` scheme in `Boughline.xcodeproj`. Run the narrowest XCTest cases that cover the change and its callers. Keep `DerivedData` and `.xcresult` bundles out of commits.
 
 ## Home Assistant and resource use
 
