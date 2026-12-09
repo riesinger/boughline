@@ -106,19 +106,24 @@ private struct AccessoryIcon: View {
     let symbol: String
     let active: Bool
     let busy: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var onAccent: Color { colorScheme == .dark ? .black : .white }
 
     var body: some View {
         Group {
             if busy {
-                ProgressView().controlSize(.small)
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(active ? onAccent : .accentColor)
             } else {
                 Image(systemName: symbol)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(active ? Color.black : Color.primary)
+                    .foregroundStyle(active ? onAccent : .primary)
             }
         }
         .frame(width: 44, height: 44)
-        .background(active ? Color.yellow : Color.primary.opacity(0.08), in: .circle)
+        .background(active ? Color.accentColor : Color.primary.opacity(0.08), in: .circle)
         .accessibilityHidden(true)
     }
 }

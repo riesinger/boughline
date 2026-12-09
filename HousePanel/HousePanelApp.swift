@@ -14,7 +14,6 @@ struct HousePanelApp: App {
 private struct DashboardView: View {
     let model: HomeModel
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.colorScheme) private var colorScheme
     @State private var sheet: Sheet?
 
     private enum Sheet: Hashable, Identifiable {
@@ -29,15 +28,12 @@ private struct DashboardView: View {
 
     var body: some View {
         ZStack {
-            if let server = model.server, let selected = model.dashboard.selectedTab {
-                tabs(server: server, selected: selected.id)
+            if model.server != nil, let selected = model.dashboard.selectedTab {
+                tabs(selected: selected.id)
             } else {
                 onboarding
             }
         }
-        .tint(colorScheme == .dark
-              ? Color(red: 1, green: 0.72, blue: 0.35)
-              : Color(red: 0.58, green: 0.28, blue: 0.04))
         .task(id: MonitorKey(active: scenePhase == .active, session: model.sessionID)) {
             guard scenePhase == .active, model.server != nil else { return }
             await model.monitor()
@@ -57,7 +53,7 @@ private struct DashboardView: View {
         .commandErrorAlert(model, enabled: sheet == nil)
     }
 
-    private func tabs(server: URL, selected: DashboardTab.ID) -> some View {
+    private func tabs(selected: DashboardTab.ID) -> some View {
         TabView(selection: Binding(
             get: { selected },
             set: { model.select($0) }
@@ -65,7 +61,7 @@ private struct DashboardView: View {
             ForEach(model.dashboard.tabs) { tab in
                 Tab(tab.name, systemImage: tab.icon.symbol, value: tab.id) {
                     NavigationStack {
-                        DashboardPage(model: model, tab: tab, server: server) {
+                        DashboardPage(model: model, tab: tab) {
                             sheet = .editTab(tab.id)
                         } showAccessory: { id in
                             sheet = .accessory(id)
@@ -120,7 +116,6 @@ private struct DashboardView: View {
 private struct DashboardPage: View {
     let model: HomeModel
     let tab: DashboardTab
-    let server: URL
     let editTab: () -> Void
     let showAccessory: (Entity.ID) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -128,14 +123,6 @@ private struct DashboardPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                connectionStatus
-                if case let .offline(reason) = model.link {
-                    Label(reason + " Pull down to retry.", systemImage: "wifi.slash")
-                        .font(.footnote)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 16))
-                }
                 if tab.badges.isEmpty && tab.controls.isEmpty {
                     ContentUnavailableView {
                         Label("Make this tab yours", systemImage: "square.grid.2x2")
@@ -195,26 +182,6 @@ private struct DashboardPage: View {
         }
         .refreshable { await model.refresh() }
         .background { HomeWallpaper() }
-    }
-
-    private var connectionStatus: some View {
-        let (label, symbol, color): (String, String, Color) = switch model.link {
-        case .online: ("Connected", "checkmark.circle.fill", .green)
-        case .offline: ("Offline", "exclamationmark.circle.fill", .orange)
-        case .checking: ("Connecting", "arrow.clockwise.circle.fill", .secondary)
-        }
-        return HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .foregroundStyle(color)
-                .accessibilityHidden(true)
-            Text(label)
-                .fontWeight(.semibold)
-                .accessibilityIdentifier("connection-status")
-            Text("·").accessibilityHidden(true)
-            Text(server.host() ?? server.absoluteString).lineLimit(1)
-        }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
     }
 }
 

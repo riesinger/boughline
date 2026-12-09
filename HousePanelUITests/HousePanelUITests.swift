@@ -10,7 +10,7 @@ final class HousePanelUITests: XCTestCase {
         launchWithoutConnection(app)
         fillConnection(app, address: server.address, token: FixtureServer.token)
         app.buttons["Connect"].tap()
-        assertLabel(app.staticTexts["connection-status"], "Connected")
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
         dismissPasswordPrompt(in: app)
 
         app.buttons["Dashboard options"].tap()
@@ -76,10 +76,20 @@ final class HousePanelUITests: XCTestCase {
         app.tabBars.buttons["Studio"].tap()
         app.terminate()
         app.launch()
-        assertLabel(app.staticTexts["connection-status"], "Connected")
         assertLabel(app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch, "21.5")
         assertValue(app.buttons["accessory-switch.fan"], contains: "On")
         attachScreenshot(of: app, named: "Studio dashboard")
+        XCTAssertFalse(app.staticTexts["Connected"].exists)
+        XCTAssertFalse(app.staticTexts["127.0.0.1"].exists)
+
+        server.failRequests()
+        let power = app.buttons["power-switch.fan"]
+        let offline = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == false"), object: power)
+        XCTAssertEqual(XCTWaiter.wait(for: [offline], timeout: 12), .completed)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "HTTP 503")).firstMatch.exists)
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Connection settings"].tap()
+        assertLabel(app.staticTexts["connection-error"].firstMatch, "HTTP 503")
     }
 
     @MainActor

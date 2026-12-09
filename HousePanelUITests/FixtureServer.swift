@@ -12,6 +12,7 @@ final class FixtureServer: Sendable {
     private let state = State()
 
     private final class State: @unchecked Sendable {
+        var online = true
         var entities: [String: [String: Any]] = [:]
         init() {
             add("light.desk", "Desk lamp", "off", ["supported_color_modes": ["brightness"]])
@@ -57,6 +58,10 @@ final class FixtureServer: Sendable {
 
     var address: String { "http://127.0.0.1:\(listener.port!.rawValue)\(basePath)/" }
 
+    func failRequests() {
+        queue.sync { state.online = false }
+    }
+
     private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, done, error in
             guard let self, error == nil else { connection.cancel(); return }
@@ -87,6 +92,8 @@ final class FixtureServer: Sendable {
         var reply: [[String: Any]] = []
         if !authorized {
             status = "401 Unauthorized"
+        } else if !state.online {
+            status = "503 Service Unavailable"
         } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/states" {
             status = "200 OK"
             reply = Array(state.entities.values)

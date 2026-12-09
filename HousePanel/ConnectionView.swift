@@ -46,7 +46,7 @@ struct ConnectionView: View {
                         }
                     }
                 }
-                if let error {
+                if let error = error ?? offlineReason {
                     Section {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .accessibilityIdentifier("connection-error")
@@ -81,6 +81,11 @@ struct ConnectionView: View {
         }
         .interactiveDismissDisabled(busy)
         .onAppear { address = model.server?.absoluteString ?? "" }
+    }
+
+    private var offlineReason: String? {
+        if case let .offline(reason) = model.link { return reason }
+        return nil
     }
 
     private func connect() {
