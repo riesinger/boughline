@@ -198,11 +198,11 @@ struct TileEditor: View {
             NavigationLink {
                 TileEntityPicker(model: model, kind: .mode, selected: modeSource) { modeSource = $0?.id ?? "" }
             } label: {
-                LabeledContent("Mode selector", value: modeSource.isEmpty ? String(localized: "None") : entityName(modeSource))
+                LabeledContent("Cleaning mode entity", value: modeSource.isEmpty ? String(localized: "None") : entityName(modeSource))
             }
             .accessibilityIdentifier("vacuum-mode-source")
         } footer: {
-            Text("Link a Home Assistant select entity if this vacuum has separate modes such as vacuuming and mopping.")
+            Text("Choose the Home Assistant select entity for vacuuming, mopping, or both. Suction power is set separately.")
         }
     }
 

@@ -5,9 +5,14 @@ struct EntityServiceActions: View {
     let entity: Entity
     let curatedServices: Set<String>
 
+    private static let builtInVacuumServices: Set<String> = [
+        "start", "pause", "stop", "return_to_base", "set_fan_speed", "clean_area"
+    ]
+
     var body: some View {
         let actions = model.serviceCatalog?.actions(for: entity).filter {
-            !curatedServices.contains($0.service) || !$0.fields.isEmpty
+            if entity.kind == .vacuum, Self.builtInVacuumServices.contains($0.service) { return false }
+            return !curatedServices.contains($0.service) || !$0.fields.isEmpty
         } ?? []
         if !actions.isEmpty {
             VStack(alignment: .leading, spacing: 10) {

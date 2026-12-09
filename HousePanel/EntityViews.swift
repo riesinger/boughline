@@ -154,6 +154,22 @@ struct AccessoryDetail: View {
                     ContentUnavailableView("Entity not found", systemImage: "questionmark.circle")
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let entity, let addToDashboard {
+                    NavigationLink {
+                        AddToDashboardView(model: model, entity: entity, add: addToDashboard)
+                    } label: {
+                        Label("Add to dashboard", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("add-to-dashboard")
+                    .frame(maxWidth: 480)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 8)
+                }
+            }
             .task(id: model.isOnline ? model.sessionID : nil) {
                 if model.isOnline, addToDashboard != nil || entity?.kind == .information { await loadServiceCatalog() }
             }
@@ -166,17 +182,6 @@ struct AccessoryDetail: View {
                             .labelStyle(.iconOnly)
                     }
                     .accessibilityIdentifier("close-accessory")
-                }
-                if let entity, let addToDashboard {
-                    ToolbarItem(placement: .primaryAction) {
-                        NavigationLink {
-                            AddToDashboardView(model: model, entity: entity, add: addToDashboard)
-                        } label: {
-                            Label("Add to dashboard", systemImage: "plus")
-                                .labelStyle(.iconOnly)
-                        }
-                        .accessibilityIdentifier("add-to-dashboard")
-                    }
                 }
             }
         }

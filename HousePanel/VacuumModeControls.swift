@@ -22,7 +22,7 @@ struct VacuumModeControls: View {
         }
         if vacuum.supportsVacuumFanSpeed {
             VacuumModeMenu(
-                title: modeEntityID == nil ? "Cleaning mode" : "Suction power",
+                title: "Suction power",
                 identifier: "vacuum-mode",
                 options: vacuum.attributes.fanSpeedList ?? [],
                 current: vacuum.attributes.fanSpeed,

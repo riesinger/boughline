@@ -174,11 +174,13 @@ struct Entity: Decodable, Identifiable, Sendable {
     var actions: [DeviceAction] {
         switch kind {
         case .vacuum:
+            guard isAvailable else { return [] }
+            let cleaning = state == "cleaning" || state == "on"
             var actions: [DeviceAction] = []
-            if hasFeature(8192) { actions.append(.start) }
-            if hasFeature(4) { actions.append(.pause) }
-            if hasFeature(16) { actions.append(.dock) }
-            if hasFeature(8) { actions.append(.stopVacuum) }
+            if hasFeature(8192), !cleaning { actions.append(.start) }
+            if hasFeature(4), cleaning { actions.append(.pause) }
+            if hasFeature(16), state != "docked", state != "returning" { actions.append(.dock) }
+            if hasFeature(8), state != "idle", state != "docked", state != "off" { actions.append(.stopVacuum) }
             return actions
         case .shade:
             var actions: [DeviceAction] = []

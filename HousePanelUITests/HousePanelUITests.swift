@@ -124,11 +124,13 @@ final class HousePanelUITests: XCTestCase {
         press("accessory-vacuum.rover", in: app)
         press("start-vacuum.rover", in: app)
         assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Cleaning")
+        XCTAssertFalse(app.buttons["start-vacuum.rover"].exists)
         press("pause-vacuum.rover", in: app)
         assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Paused")
         press("return_to_base-vacuum.rover", in: app)
         assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Returning")
-        XCTAssertFalse(app.buttons["stop-vacuum.rover"].exists)
+        XCTAssertFalse(app.buttons["return_to_base-vacuum.rover"].exists)
+        XCTAssertTrue(app.buttons["stop-vacuum.rover"].exists)
         server.failNextRoomLookup()
         press("clean-rooms-vacuum.rover", in: app)
         press("retry-vacuum-rooms", in: app)
@@ -256,6 +258,7 @@ final class HousePanelUITests: XCTestCase {
     func testGermanVacuumActionsAndTileNamesSurviveLanguageSwitch() throws {
         continueAfterFailure = false
         let server = try FixtureServer()
+        server.setEntityState("vacuum.rover", "cleaning")
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
@@ -314,11 +317,11 @@ final class HousePanelUITests: XCTestCase {
         attachScreenshot(of: app, named: "German dashboard")
         press("accessory-vacuum.rover", in: app)
         XCTAssertTrue(app.navigationBars["Saugroboter"].exists)
-        let start = app.buttons["start-vacuum.rover"]
+        let pause = app.buttons["pause-vacuum.rover"]
         let dock = app.buttons["return_to_base-vacuum.rover"]
-        assertLabel(start, "Starten")
+        assertLabel(pause, "Pausieren")
         assertLabel(dock, "Zur Ladestation")
-        XCTAssertLessThanOrEqual(dock.frame.height, start.frame.height + 4)
+        XCTAssertLessThanOrEqual(dock.frame.height, pause.frame.height + 4)
         attachScreenshot(of: app, named: "German vacuum actions")
         press("clean-rooms-vacuum.rover", in: app)
         XCTAssertTrue(app.buttons["vacuum-room-kitchen"].waitForExistence(timeout: 4))
@@ -354,8 +357,8 @@ final class HousePanelUITests: XCTestCase {
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         press("accessory-vacuum.rover", in: app)
-        assertLabel(start, "Starten")
-        XCTAssertGreaterThan(start.frame.width, app.frame.width * 0.65)
+        assertLabel(pause, "Pausieren")
+        XCTAssertGreaterThan(pause.frame.width, app.frame.width * 0.65)
     }
 
     @MainActor
@@ -509,7 +512,11 @@ final class HousePanelUITests: XCTestCase {
         let nativeMode = app.buttons["vacuum-mode"]
         let linkedMode = app.buttons["vacuum-select-mode"]
         press("accessory-vacuum.rover", in: app)
-        assertLabel(nativeMode, "Cleaning mode")
+        assertLabel(nativeMode, "Suction power")
+        XCTAssertFalse(linkedMode.exists)
+        XCTAssertFalse(app.buttons["pause-vacuum.rover"].exists)
+        XCTAssertFalse(app.buttons["stop-vacuum.rover"].exists)
+        XCTAssertFalse(app.buttons["return_to_base-vacuum.rover"].exists)
         assertValue(nativeMode, contains: "Quiet")
         press("vacuum-mode", in: app)
         press("vacuum-mode-option-Turbo+", in: app)
@@ -531,15 +538,37 @@ final class HousePanelUITests: XCTestCase {
         assertLabel(nativeMode, "Suction power")
         attachScreenshot(of: app, named: "Vacuum mode dropdowns")
         press("vacuum-select-mode", in: app)
+        press("vacuum-select-mode-option-Mop", in: app)
+        assertValue(linkedMode, contains: "Mop")
+        press("vacuum-select-mode", in: app)
         press("vacuum-select-mode-option-Mop & Vacuum", in: app)
         assertValue(linkedMode, contains: "Mop & Vacuum")
-        XCTAssertEqual(server.vacuumModeRequests, ["Mop & Vacuum"])
+        XCTAssertEqual(server.vacuumModeRequests, ["Mop", "Mop & Vacuum"])
         XCTAssertEqual(server.vacuumFanSpeedRequests, ["Turbo+"])
         app.terminate()
         app.launch()
         press("accessory-vacuum.rover", in: app)
         assertValue(linkedMode, contains: "Mop & Vacuum")
         assertValue(nativeMode, contains: "Turbo+")
+        press("start-vacuum.rover", in: app)
+        assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Cleaning")
+        XCTAssertTrue(app.buttons["pause-vacuum.rover"].exists)
+        press("stop-vacuum.rover", in: app)
+        assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Idle")
+        XCTAssertTrue(app.buttons["return_to_base-vacuum.rover"].exists)
+        XCTAssertFalse(app.buttons["pause-vacuum.rover"].exists)
+        XCTAssertFalse(app.buttons["stop-vacuum.rover"].exists)
+        press("close-accessory", in: app)
+
+        app.tabBars.buttons["Search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        field.tap()
+        field.typeText("vacuum.rover")
+        press("search-entity-vacuum.rover", in: app)
+        XCTAssertTrue(app.buttons["service-vacuum.locate-vacuum.rover"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["service-vacuum.pause-vacuum.rover"].exists)
+        XCTAssertFalse(app.buttons["service-vacuum.stop-vacuum.rover"].exists)
     }
 
     @MainActor

@@ -39,10 +39,10 @@ final class FixtureServer: Sendable {
             add("switch.fan", "Desk fan", "off")
             add("switch.unavailable", "Unplugged fan", "unavailable")
             add("fan.tower", "Tower fan", "off", ["supported_features": 49])
-            add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 16 + 32 + 16384,
+            add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 8 + 16 + 32 + 16384,
                 "fan_speed": "Quiet", "fan_speed_list": ["Quiet", "Turbo+"]])
             add("vacuum.basic", "Basic vacuum", "docked", ["supported_features": 8192])
-            add("select.rover_mode", "Rover cleaning mode", "Vacuum", ["options": ["Vacuum", "Mop & Vacuum"]])
+            add("select.rover_mode", "Rover cleaning mode", "Vacuum", ["options": ["Vacuum", "Mop", "Mop & Vacuum"]])
             add("cover.roller", "Roller shade", "closed", ["device_class": "shade", "supported_features": 15, "current_position": 0])
             add("cover.garage", "Garage door", "closed", ["device_class": "garage", "supported_features": 3])
             add("sensor.room_temperature", "Room temperature", "21.5", ["device_class": "temperature", "unit_of_measurement": "°C"])
@@ -167,8 +167,8 @@ final class FixtureServer: Sendable {
             reply = Array(state.entities.values)
         } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/services" {
             status = "200 OK"
-            func service(requiring feature: Int, fields: [String: Any] = [:]) -> [String: Any] {
-                let entity: [String: Any] = ["domain": ["fan"], "supported_features": [feature]]
+            func service(requiring feature: Int, domain: String = "fan", fields: [String: Any] = [:]) -> [String: Any] {
+                let entity: [String: Any] = ["domain": [domain], "supported_features": [feature]]
                 return ["fields": fields, "target": ["entity": [entity]]]
             }
             let percentage: [String: Any] = ["required": true, "selector": ["number": ["min": 0, "max": 100]]]
@@ -176,6 +176,11 @@ final class FixtureServer: Sendable {
                 "turn_on": service(requiring: 32), "turn_off": service(requiring: 16),
                 "oscillate": service(requiring: 2), "set_percentage": service(requiring: 1, fields: ["percentage": percentage])
             ]]]
+            reply.append(["domain": "vacuum", "services": [
+                "pause": service(requiring: 4, domain: "vacuum"), "stop": service(requiring: 8, domain: "vacuum"),
+                "return_to_base": service(requiring: 16, domain: "vacuum"),
+                "locate": ["fields": [:], "target": ["entity": ["domain": ["vacuum"]]]]
+            ]])
         } else if request.count >= 2, request[0] == "POST", request[1].hasPrefix("\(basePath)/api/services/"),
                   let data = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             let action = String(request[1].dropFirst(basePath.count + "/api/services/".count))
@@ -434,6 +439,7 @@ final class FixtureServer: Sendable {
             attributes["brightness"] = 102
         case ("vacuum.rover", "vacuum/start"): entity["state"] = "cleaning"
         case ("vacuum.rover", "vacuum/pause"): entity["state"] = "paused"
+        case ("vacuum.rover", "vacuum/stop"): entity["state"] = "idle"
         case ("vacuum.rover", "vacuum/return_to_base"): entity["state"] = "returning"
         case ("vacuum.rover", "vacuum/set_fan_speed"):
             guard let speed = data["fan_speed"] as? String,
