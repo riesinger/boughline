@@ -54,7 +54,7 @@ private struct DashboardView: View {
 
     private var liveScope: EntityScope {
         if isSearchTabSelected { return EntityScope(ids: searchAccessoryID.map { [$0] } ?? []) }
-        return model.dashboard.selectedTab?.entityScope ?? EntityScope()
+        return model.dashboardScope
     }
 
     private var needsEntityCatalog: Bool {
@@ -65,9 +65,12 @@ private struct DashboardView: View {
     }
 
     var body: some View {
-        let monitor = MonitorKey(active: scenePhase == .active, session: model.sessionID,
+        let homeActive = scenePhase == .active && !isSearchTabSelected && model.dashboard.selectedTab?.isHome == true
+        let recommendationDiscovery = DiscoveryKey(active: homeActive, session: model.sessionID)
+        let monitor = MonitorKey(active: scenePhase == .active,
+                                 session: model.sessionID,
                                  scope: liveScope, searchAccessory: searchAccessoryID)
-        let discovery = DiscoveryKey(active: monitor.active && needsEntityCatalog, session: monitor.session)
+        let discovery = DiscoveryKey(active: scenePhase == .active && needsEntityCatalog, session: monitor.session)
         ZStack {
             if model.server != nil, let selected = model.dashboard.selectedTab {
                 tabs(selected: selected.id)
@@ -78,6 +81,11 @@ private struct DashboardView: View {
         .task(id: monitor) {
             guard monitor.active, model.server != nil else { return }
             await model.monitor(scope: monitor.scope, searchAccessory: monitor.searchAccessory)
+        }
+        .task(id: recommendationDiscovery) {
+            if recommendationDiscovery.active, model.recommendationSources == nil {
+                await model.discoverRecommendationSources()
+            }
         }
         .task(id: discovery) {
             if discovery.active { await model.discoverEntities() }
@@ -127,9 +135,11 @@ private struct DashboardView: View {
             ForEach(model.dashboard.tabs) { tab in
                 Tab(tab.name, systemImage: tab.icon, value: RootTab.dashboard(tab.id)) {
                     NavigationStack {
-                        DashboardPage(model: model, tabID: tab.id, jump: $jump) {
+                        DashboardPage(model: model, tabID: tab.id, jump: $jump,
+                                      recommendationsActive: scenePhase == .active && !isSearchTabSelected && selected == tab.id) {
                             sheet = .editTab(tab.id)
                         } showAccessory: { id, name, modeEntityID in
+                            model.recordAccessoryUse(id)
                             sheet = .accessory(id, name: name, modeEntityID: modeEntityID, fromSearch: false)
                         } openLink: { destination in
                             jump = DashboardJump(destination: destination)
@@ -154,6 +164,7 @@ private struct DashboardView: View {
             Tab(value: RootTab.search, role: .search) {
                 EntitySearchView(model: model) { id in
                     model.prepareSearchAccessory(id)
+                    model.recordAccessoryUse(id)
                     sheet = .accessory(id, name: nil, modeEntityID: nil, fromSearch: true)
                 }
             }
@@ -208,9 +219,11 @@ private struct DashboardPage: View {
     let model: HomeModel
     let tabID: DashboardTab.ID
     @Binding var jump: DashboardJump?
+    let recommendationsActive: Bool
     let editTab: () -> Void
     let showAccessory: (Entity.ID, String?, Entity.ID?) -> Void
     let openLink: (DashboardDestination) -> Void
+    @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -233,6 +246,12 @@ private struct DashboardPage: View {
                        overview.rule.map({ $0.isVisible(state: model.entities[$0.entityID]?.state) }) ?? true {
                         LightsOverviewBadge(model: model, name: overview.name ?? LightsOverviewOptions.title)
                     }
+                    if tab.isHome, recommendationsActive, model.hasStateSnapshot {
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            recommendations(tab: tab, sources: model.recommendationSources ?? HomeRecommendationSources(),
+                                            now: context.date)
+                        }
+                    }
                     if tab.lightsOverview == nil, tab.sections.count == 1, let section = tab.sections.first, section.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             heading(section.name)
@@ -248,7 +267,7 @@ private struct DashboardPage: View {
                         .id(section.id)
                     } else {
                         ForEach(tab.sections) { section in
-                            group(section).id(section.id)
+                            group(section, showTimelyStatus: tab.isHome && recommendationsActive).id(section.id)
                         }
                     }
                 }
@@ -268,11 +287,37 @@ private struct DashboardPage: View {
                 }
             }
         }
-        .refreshable { await model.refresh() }
+        .refreshable {
+            await model.refresh()
+            if tab.isHome, recommendationsActive { await model.discoverRecommendationSources() }
+        }
         .background { HomeWallpaper() }
     }
 
-    private func group(_ section: DashboardSection) -> some View {
+    @ViewBuilder
+    private func recommendations(tab: DashboardTab, sources: HomeRecommendationSources, now: Date) -> some View {
+        let tiles = HomeRecommendation.ranked(entities: model.entities, sources: sources,
+                                             usage: model.accessoryUsage, tab: tab, now: now)
+        if !tiles.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                heading(String(localized: "Recommended"))
+                LazyVGrid(columns: tileColumns, spacing: 10) {
+                    ForEach(tiles) { tile in
+                        if let entity = model.entities[tile.id] {
+                            accessory(tile.id, name: nil, modeEntityID: nil,
+                                      subtitle: tile.subtitle(for: entity, locale: locale))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var tileColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)]
+    }
+
+    private func group(_ section: DashboardSection, showTimelyStatus: Bool) -> some View {
         let entities = model.entities
         func isVisible(_ target: DashboardTileKey) -> Bool {
             guard let rule = section.visibility?[target] else { return true }
@@ -296,11 +341,22 @@ private struct DashboardPage: View {
                 .accessibilityLabel("Readings")
             }
             if !tiles.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: tileColumns, spacing: 10) {
                     ForEach(tiles) { tile in
                         let name = section.tileNames?[tile.id]
                         switch tile {
-                        case let .entity(id): accessory(id, name: name, modeEntityID: section.vacuumModeSources?[id])
+                        case let .entity(id):
+                            let mode = section.vacuumModeSources?[id]
+                            if showTimelyStatus, let entity = entities[id], let sources = model.recommendationSources,
+                               sources.printers[id] != nil || sources.waste.contains(id) {
+                                TimelineView(.periodic(from: .now, by: 60)) { context in
+                                    let subtitle = HomeRecommendation.timely(for: entity, entities: entities,
+                                        sources: sources, now: context.date)?.subtitle(for: entity, locale: locale)
+                                    accessory(id, name: name, modeEntityID: mode, subtitle: subtitle)
+                                }
+                            } else {
+                                accessory(id, name: name, modeEntityID: mode)
+                            }
                         case let .link(destination):
                             if let target = destination.describe(in: model.dashboard.tabs) {
                                 linkTile(title: name ?? target.title, subtitle: target.subtitle, symbol: target.symbol) { openLink(destination) }
@@ -325,9 +381,9 @@ private struct DashboardPage: View {
     }
 
     @ViewBuilder
-    private func accessory(_ id: Entity.ID, name: String?, modeEntityID: Entity.ID?) -> some View {
+    private func accessory(_ id: Entity.ID, name: String?, modeEntityID: Entity.ID?, subtitle: String? = nil) -> some View {
         if let entity = model.entities[id] {
-            AccessoryTile(entity: entity, name: name ?? entity.name, online: model.isOnline, busy: model.isCommandPending(for: id)) {
+            AccessoryTile(entity: entity, name: name ?? entity.name, online: model.isOnline, busy: model.isCommandPending(for: id), subtitle: subtitle) {
                 showAccessory(id, name, modeEntityID)
             } send: { action in
                 Task { await model.send(action, to: id) }

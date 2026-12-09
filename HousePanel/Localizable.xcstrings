@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Collection tomorrow": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Abholung morgen" } } } },
+    "Collection today": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Abholung heute" } } } },
+    "%@ · ETA %@": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "%1$@ · Fertig um %2$@" } } } },
+    "Printing": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Druckt" } } } },
+    "Recommended": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Empfohlen" } } } },
     "Loading entities…": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Entitäten werden geladen …" } } } },
     "Couldn’t load entities.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Entitäten konnten nicht geladen werden." } } } },
     "Recent activity": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Letzte Aktivitäten" } } } },

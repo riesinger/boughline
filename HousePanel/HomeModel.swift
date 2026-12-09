@@ -12,6 +12,8 @@ final class HomeModel {
     private(set) var catalog: [Entity.ID: Entity]?
     private(set) var catalogError: String?
     private(set) var hasStateSnapshot = false
+    private(set) var recommendationSources: HomeRecommendationSources?
+    private(set) var accessoryUsage: [Entity.ID: AccessoryUse] = [:]
     private(set) var dashboard = Dashboard()
     private(set) var layoutRevision = 0
     private(set) var link: Link = .checking
@@ -113,6 +115,7 @@ final class HomeModel {
         credentials = nil
         startupError = nil
         server = nil
+        accessoryUsage = [:]
         resetEntityStates()
         pending = []
         isTurningOffAllLights = false
@@ -144,6 +147,8 @@ final class HomeModel {
         hasLiveStates = false
         pending = []
         isTurningOffAllLights = false
+        let usageData = UserDefaults.standard.data(forKey: usageKey(credentials.url))
+        accessoryUsage = usageData.flatMap { try? JSONDecoder().decode([Entity.ID: AccessoryUse].self, from: $0) } ?? [:]
         let data = UserDefaults.standard.data(forKey: dashboardKey(credentials.url))
         let saved = data.flatMap { try? JSONDecoder().decode(Dashboard.self, from: $0) }
         dashboard = if let saved, !saved.tabs.isEmpty { saved } else { Dashboard() }
@@ -177,6 +182,7 @@ final class HomeModel {
         catalogTask?.cancel()
         catalogTask = nil
         catalog = nil
+        recommendationSources = nil
         catalogError = nil
         entities = [:]
         trackedScope = nil
@@ -204,6 +210,43 @@ final class HomeModel {
         }
         catalogTask = task
         await task.value
+    }
+
+    var dashboardScope: EntityScope {
+        guard let tab = dashboard.selectedTab else { return EntityScope() }
+        var scope = tab.entityScope
+        if tab.isHome {
+            scope.includesLights = true
+            if let recommendationSources { scope.ids.formUnion(recommendationSources.ids) }
+            let now = Date.now
+            for (id, use) in accessoryUsage where use.count >= 2 && use.isRecent(at: now) && !scope.contains(id) {
+                scope.ids.insert(id)
+            }
+        }
+        return scope
+    }
+
+    func discoverRecommendationSources() async {
+        guard credentials != nil else { return }
+        let session = sessionID
+        guard let states = try? await withClient({ try await $0.states() }),
+              session == sessionID, !Task.isCancelled else { return }
+        recommendationSources = HomeRecommendationSources(entities: states)
+    }
+
+    func recordAccessoryUse(_ id: Entity.ID) {
+        guard let server, entities[id]?.isAvailable == true else { return }
+        let now = Date.now
+        var recent = accessoryUsage.filter { $0.value.isRecent(at: now) }
+        var use = recent[id] ?? AccessoryUse()
+        use.count = min(use.count + 1, 100)
+        use.lastUsed = now
+        recent[id] = use
+        let mostRecent = recent.sorted { $0.value.lastUsed > $1.value.lastUsed }.prefix(32)
+        accessoryUsage = Dictionary(uniqueKeysWithValues: mostRecent.map { ($0.key, $0.value) })
+        if let data = try? JSONEncoder().encode(accessoryUsage) {
+            UserDefaults.standard.set(data, forKey: usageKey(server))
+        }
     }
 
     func prepareSearchAccessory(_ id: Entity.ID) {
@@ -290,7 +333,7 @@ final class HomeModel {
         guard credentials != nil, !hasLiveStates, refreshID == nil else { return }
         let requestID = UUID()
         let revision = commandRevision
-        let scope = trackedScope ?? dashboard.selectedTab?.entityScope ?? EntityScope()
+        let scope = trackedScope ?? dashboardScope
         refreshID = requestID
         defer { if refreshID == requestID { refreshID = nil } }
         do {
@@ -376,7 +419,9 @@ final class HomeModel {
         pending.insert(id)
         let session = sessionID
         defer { if session == sessionID { pending.remove(id) } }
-        return await runCommand(named: entity.name, session: session, operation)
+        let sent = await runCommand(named: entity.name, session: session, operation)
+        if sent { recordAccessoryUse(id) }
+        return sent
     }
 
     func turnOffAllLights() async {
@@ -500,6 +545,8 @@ final class HomeModel {
         guard let server, let data = try? JSONEncoder().encode(dashboard) else { return }
         UserDefaults.standard.set(data, forKey: dashboardKey(server))
     }
+
+    private func usageKey(_ url: URL) -> String { "accessoryUsage.\(url.absoluteString)" }
 
     private func dashboardKey(_ url: URL) -> String { "dashboard.\(url.absoluteString)" }
 }

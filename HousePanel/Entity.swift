@@ -49,6 +49,8 @@ struct Entity: Decodable, Identifiable, Sendable {
         private(set) var unit: String?
         private(set) var userID: String?
         private(set) var deviceClass: String?
+        private(set) var startTime: String?
+        private(set) var daysUntilCollection: Int?
         private(set) var colorModes: [String]?
         private(set) var rgbColor: [UInt8]?
         private(set) var colorTemperature: Int?
@@ -63,7 +65,8 @@ struct Entity: Decodable, Identifiable, Sendable {
 
         fileprivate enum CodingKeys: String, CodingKey {
             case name = "friendly_name", unit = "unit_of_measurement", deviceClass = "device_class"
-            case userID = "user_id"
+            case userID = "user_id", startTime = "start_time"
+            case daysUntilCollection = "daysTo"
             case colorModes = "supported_color_modes", brightness, position = "current_position"
             case rgbColor = "rgb_color", colorTemperature = "color_temp_kelvin"
             case minimumColorTemperature = "min_color_temp_kelvin", maximumColorTemperature = "max_color_temp_kelvin"
@@ -78,6 +81,8 @@ struct Entity: Decodable, Identifiable, Sendable {
             unit = read(.unit)
             userID = read(.userID)
             deviceClass = read(.deviceClass)
+            startTime = read(.startTime)
+            daysUntilCollection = read(.daysUntilCollection) ?? (read(.daysUntilCollection) as String?).flatMap { Int($0) }
             colorModes = read(.colorModes)
             rgbColor = read(.rgbColor)
             colorTemperature = read(.colorTemperature)
@@ -118,6 +123,8 @@ struct Entity: Decodable, Identifiable, Sendable {
             case .unit: unit = values?.unit
             case .userID: userID = values?.userID
             case .deviceClass: deviceClass = values?.deviceClass
+            case .startTime: startTime = values?.startTime
+            case .daysUntilCollection: daysUntilCollection = values?.daysUntilCollection
             case .colorModes: colorModes = values?.colorModes
             case .rgbColor: rgbColor = values?.rgbColor
             case .colorTemperature: colorTemperature = values?.colorTemperature

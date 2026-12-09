@@ -36,14 +36,17 @@ struct AccessoryTile: View {
     let name: String
     let online: Bool
     let busy: Bool
+    var subtitle: String? = nil
     let showDetail: () -> Void
     let send: (DeviceAction) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
 
     private var hasPower: Bool { entity.kind == .switch || entity.kind == .light }
     private var canSend: Bool { online && entity.isAvailable && !busy }
     private var isActive: Bool { online && entity.isAvailable && entity.isOn }
     private var state: String {
+        if let subtitle { return subtitle }
         let value = entity.value(locale: locale)
         guard entity.isOn, entity.kind == .light, let brightness = entity.brightnessPercent else { return value }
         let percent = (Double(brightness) / 100).formatted(.percent.locale(locale).precision(.fractionLength(0)))
@@ -86,11 +89,11 @@ struct AccessoryTile: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name)
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             Text(state)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
         }
         .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
         .contentShape(Rectangle())
@@ -124,7 +127,7 @@ private struct AccessoryIcon: View {
                     .tint(active ? onAccent : .accentColor)
             } else {
                 Image(systemName: symbol)
-                    .font(.body.weight(.medium))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(active ? onAccent : .primary)
             }
         }

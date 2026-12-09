@@ -133,6 +133,8 @@ final class FixtureServer: Sendable {
 
     func setRestStateReadsBlocked(_ blocked: Bool) { queue.sync { state.blockRestStateReads = blocked } }
 
+    var subscribedDomains: Set<String> { queue.sync { Set(state.stateSubscribers.values.flatMap(\.domains)) } }
+
     var subscribedEntityIDs: Set<String> { queue.sync { Set(state.stateSubscribers.values.flatMap(\.ids)) } }
 
     func startMeasuringStateTraffic() { queue.sync { state.traffic = StateTraffic() } }
@@ -657,6 +659,7 @@ final class FixtureServer: Sendable {
             guard let percentage = data["percentage"] as? Int, (0...100).contains(percentage) else { return nil }
             attributes["percentage"] = percentage
             entity["state"] = percentage == 0 ? "off" : "on"
+        case ("light.desk", "light/turn_off"): entity["state"] = "off"
         case ("light.desk", "light/turn_on"):
             entity["state"] = "on"
             let percent = data["brightness_pct"] as? Int ?? 40

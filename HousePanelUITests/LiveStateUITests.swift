@@ -12,8 +12,13 @@ extension HousePanelUITests {
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
         dismissPasswordPrompt(in: app)
-        XCTAssertEqual(server.stateUpdates.restReads, 0)
-        XCTAssertEqual(server.stateUpdates.connections, 0, "An empty dashboard must never subscribe to every entity")
+
+        func waitForServer(_ predicate: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in predicate() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed, file: file, line: line)
+        }
+        waitForServer { server.subscribedDomains == ["light"] }
+        XCTAssertTrue(server.subscribedEntityIDs.isEmpty)
 
         editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
@@ -23,13 +28,7 @@ extension HousePanelUITests {
         press("save-dashboard", in: app)
         let lamp = app.buttons["accessory-light.desk"]
         assertValue(lamp, contains: "Off")
-        func waitForServer(_ predicate: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in predicate() }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed, file: file, line: line)
-        }
-        waitForServer { server.stateUpdates.snapshots > 0 }
-        XCTAssertEqual(server.stateUpdates.connections, 1)
-        XCTAssertEqual(server.subscribedEntityIDs, ["light.desk"])
+        waitForServer { server.stateUpdates.connections == 1 && server.subscribedEntityIDs == ["light.desk"] }
         server.setRestStateReadsBlocked(true)
         let initial = server.stateUpdates
         server.startMeasuringStateTraffic()

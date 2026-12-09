@@ -56,6 +56,8 @@ struct DashboardTab: Codable, Identifiable {
     var sections: [DashboardSection]
     var lightsOverview: LightsOverviewOptions?
 
+    var isHome: Bool { defaultName == .home }
+
     var name: String {
         get { customName ?? defaultName.title }
         set { if newValue != name { customName = newValue } }
@@ -78,9 +80,10 @@ struct DashboardTab: Codable, Identifiable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
         customName = try values.decodeIfPresent(String.self, forKey: .customName)
-        defaultName = try values.decodeIfPresent(DashboardDefaultName.self, forKey: .defaultName) ?? .newTab
         lightsOverview = try values.decodeIfPresent(LightsOverviewOptions.self, forKey: .lightsOverview)
         let symbol = try values.decode(String.self, forKey: .icon)
+        defaultName = try values.decodeIfPresent(DashboardDefaultName.self, forKey: .defaultName)
+            ?? (symbol == "home" || (symbol == "house" && customName == "Home") ? .home : .newTab)
         if let sections = try values.decodeIfPresent([DashboardSection].self, forKey: .sections) {
             icon = symbol
             self.sections = sections
