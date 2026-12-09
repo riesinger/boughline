@@ -621,12 +621,12 @@
         }
       }
     },
-    "Enter your password on your Home Assistant server, not in Raumlicht.": {
+    "Enter your password on your Home Assistant server, not in Boughline.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gib dein Passwort auf deinem Home Assistant-Server ein, nicht in Raumlicht."
+            "value": "Gib dein Passwort auf deinem Home Assistant-Server ein, nicht in Boughline."
           }
         }
       }

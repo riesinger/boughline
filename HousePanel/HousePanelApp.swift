@@ -177,7 +177,7 @@ private struct DashboardView: View {
         ScrollView {
             ContentUnavailableView {
                 Label {
-                    Text(verbatim: "Raumlicht")
+                    Text(verbatim: "Boughline")
                 } icon: {
                     Image(.welcomeMark)
                         .resizable()
