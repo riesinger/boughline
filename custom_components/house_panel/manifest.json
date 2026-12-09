@@ -7,8 +7,8 @@
   "dependencies": [
     "http"
   ],
-  "documentation": "https://github.com/riesinger/native-home-assistant#readme",
+  "documentation": "https://github.com/riesinger/boughline#readme",
   "integration_type": "service",
-  "issue_tracker": "https://github.com/riesinger/native-home-assistant/issues",
+  "issue_tracker": "https://github.com/riesinger/boughline/issues",
   "version": "0.1.0"
 }
