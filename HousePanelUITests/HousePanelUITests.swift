@@ -418,6 +418,17 @@ final class HousePanelUITests: XCTestCase {
         waitForLight { server.lightTemperatureRequests.last == 5000 }
         assertValue(temperature, contains: "5,000")
         XCTAssertEqual(server.lightColorRequests, [[255, 56, 60], [45, 125, 255]])
+
+        server.holdNextLightColorReply()
+        press("light-swatch-red", in: app)
+        waitForLight { server.lightColorRequests.count == 3 }
+        server.setEntityState("light.accent", "off")
+        assertLabel(app.staticTexts["detail-state-light.accent"], "Off")
+        server.releaseLightColorReply()
+        let power = app.buttons["turn_on-light.accent"]
+        let commandFinished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: power)
+        XCTAssertEqual(XCTWaiter.wait(for: [commandFinished], timeout: 5), .completed,
+                       "A delayed service reply must not overwrite the newer external state")
     }
 
     @MainActor

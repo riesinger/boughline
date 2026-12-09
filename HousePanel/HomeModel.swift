@@ -27,6 +27,9 @@ final class HomeModel {
     @ObservationIgnored private var serviceCatalogTask: Task<Void, Error>?
     @ObservationIgnored private var serviceCatalogLoadedAt: ContinuousClock.Instant?
     @ObservationIgnored private var lightEditTasks: [Entity.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var stateMonitorID: UUID?
+    @ObservationIgnored private var hasLiveStates = false
+    @ObservationIgnored private var liveStateRevision = 0
 
     init() {
         do {
@@ -107,6 +110,7 @@ final class HomeModel {
         pending = []
         isTurningOffAllLights = false
         refreshID = nil
+        hasLiveStates = false
         link = .checking
         if let previous, let oauth = previous.oauth {
             let session = sessionID
@@ -129,6 +133,7 @@ final class HomeModel {
         server = credentials.url
         startupError = nil
         refreshID = nil
+        hasLiveStates = false
         pending = []
         isTurningOffAllLights = false
         let data = UserDefaults.standard.data(forKey: dashboardKey(credentials.url))
@@ -165,15 +170,54 @@ final class HomeModel {
     }
 
     func monitor() async {
-        while !Task.isCancelled {
-            await refresh()
-            do { try await Task.sleep(for: .seconds(5)) }
-            catch { return }
+        guard !Task.isCancelled, credentials != nil else { return }
+        let session = sessionID
+        let monitor = UUID()
+        stateMonitorID = monitor
+        hasLiveStates = false
+        defer {
+            if stateMonitorID == monitor {
+                stateMonitorID = nil
+                hasLiveStates = false
+            }
+        }
+
+        var retryDelay = 1
+        while !Task.isCancelled, session == sessionID, stateMonitorID == monitor, credentials != nil {
+            do {
+                try await withClient { client in
+                    try await client.watchStates { [weak self] update in
+                        guard let self, !Task.isCancelled, self.sessionID == session,
+                              self.stateMonitorID == monitor else { return }
+                        self.liveStateRevision += 1
+                        switch update {
+                        case let .snapshot(states):
+                            self.refreshID = nil
+                            self.hasLiveStates = true
+                            self.replaceEntities(with: states)
+                            self.link = .online
+                        case let .change(id, state):
+                            self.entities[id] = state
+                        }
+                    }
+                }
+                return
+            } catch {
+                guard !Task.isCancelled, session == sessionID, stateMonitorID == monitor else { return }
+                if hasLiveStates { retryDelay = 1 }
+                hasLiveStates = false
+                // Keep REST-only connections usable if a proxy blocks WebSocket upgrades.
+                await refresh()
+                guard credentials != nil else { return }
+                let pause = min(retryDelay, isOnline ? 5 : 20)
+                do { try await Task.sleep(for: .seconds(pause)) } catch { return }
+                retryDelay = min(retryDelay * 2, 20)
+            }
         }
     }
 
     func refresh() async {
-        guard credentials != nil, refreshID == nil else { return }
+        guard credentials != nil, !hasLiveStates, refreshID == nil else { return }
         let requestID = UUID()
         let revision = commandRevision
         refreshID = requestID
@@ -269,10 +313,15 @@ final class HomeModel {
     private func runCommand(named name: String, session: UUID,
                             _ operation: (HomeAssistantClient) async throws -> [Entity]) async -> Bool {
         do {
+            let revision = liveStateRevision
             let changed = try await withClient(operation)
             guard session == sessionID else { return false }
             commandRevision += 1
-            for state in changed { entities[state.id] = state }
+            // While subscribed, the ordered stream is authoritative. A delayed HTTP
+            // reply must not overwrite a newer event from another client.
+            if !hasLiveStates, revision == liveStateRevision {
+                for state in changed { entities[state.id] = state }
+            }
             link = .online
             return true
         } catch {

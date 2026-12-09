@@ -169,8 +169,15 @@ enum HomeAssistantHTTP {
         return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }()
 
-    static func webSocket(at url: URL) -> URLSessionWebSocketTask {
-        session.webSocketTask(with: url)
+    private static let liveSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 60
+        config.urlCache = nil
+        return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+    }()
+
+    static func webSocket(at url: URL, live: Bool) -> URLSessionWebSocketTask {
+        (live ? liveSession : session).webSocketTask(with: url)
     }
 
     static func send(_ request: URLRequest) async throws -> (Data, Int) {

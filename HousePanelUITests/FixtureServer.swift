@@ -36,6 +36,10 @@ final class FixtureServer: Sendable {
         var vacuumModeRequests: [String] = []
         var activity: [String: [[String: Any]]] = [:]
         var deniedActivity: Set<String> = []
+        var stateSubscribers: [ObjectIdentifier: (connection: NWConnection, id: Int)] = [:]
+        var stateSnapshots = 0
+        var restStateReads = 0
+        var blockRestStateReads = false
         init() {
             add("light.desk", "Desk lamp", "off", ["supported_color_modes": ["brightness"]])
             add("light.accent", "Accent light", "off", ["supported_color_modes": ["rgb", "color_temp"],
@@ -91,7 +95,10 @@ final class FixtureServer: Sendable {
     var address: String { "http://127.0.0.1:\(listener.port!.rawValue)\(basePath)/" }
 
     func failRequests() {
-        queue.sync { state.online = false }
+        queue.sync {
+            state.online = false
+            disconnectStateClients()
+        }
     }
 
     func mismatchNextCallback() { queue.sync { state.wrongCallbackState = true } }
@@ -101,6 +108,19 @@ final class FixtureServer: Sendable {
     }
 
     var signInRequests: [String] { queue.sync { state.signInRequests } }
+
+    var stateUpdates: (connections: Int, snapshots: Int, restReads: Int) {
+        queue.sync { (state.stateSubscribers.count, state.stateSnapshots, state.restStateReads) }
+    }
+
+    func blockRestStateReads() { queue.sync { state.blockRestStateReads = true } }
+
+    func dropStateConnections() { queue.sync { disconnectStateClients() } }
+
+    private func disconnectStateClients() {
+        for subscriber in state.stateSubscribers.values { subscriber.connection.cancel() }
+        state.stateSubscribers.removeAll()
+    }
 
     func failNextRoomLookup() { queue.sync { state.failNextRoomLookup = true } }
     func setVacuumRoomMapping(_ mapping: [String: [String]]) { queue.sync { state.roomMapping = mapping } }
@@ -138,8 +158,37 @@ final class FixtureServer: Sendable {
         }
     }
 
-    func setEntityState(_ id: String, _ value: String) {
-        queue.sync { state.entities[id]?["state"] = value }
+    func setEntityState(_ id: String, _ value: String, attributes: [String: Any] = [:]) {
+        queue.sync {
+            guard var entity = state.entities[id], var merged = entity["attributes"] as? [String: Any] else { return }
+            merged.merge(attributes, uniquingKeysWith: { _, latest in latest })
+            entity["state"] = value
+            entity["attributes"] = merged
+            updateEntity(id, state: entity)
+        }
+    }
+
+    func setExternalSwitch(id: String, name: String?) {
+        queue.sync {
+            let entity: [String: Any]? = name.map { ["entity_id": id, "state": "on", "attributes": ["friendly_name": $0]] }
+            updateEntity(id, state: entity)
+        }
+    }
+
+    private func updateEntity(_ id: String, state newState: [String: Any]?) {
+        let previous = state.entities[id]
+        state.entities[id] = newState
+        guard !state.stateSubscribers.isEmpty else { return }
+        let data: [String: Any] = ["entity_id": id, "old_state": previous.map { $0 as Any } ?? NSNull(),
+                                   "new_state": newState.map { $0 as Any } ?? NSNull()]
+        for subscriber in state.stateSubscribers.values {
+            let connection = subscriber.connection
+            let message: [String: Any] = ["type": "event", "id": subscriber.id,
+                                         "event": ["event_type": "state_changed", "data": data]]
+            connection.send(content: socketFrame(message), completion: .contentProcessed { [weak self] error in
+                if error != nil { self?.closeSocket(connection) }
+            })
+        }
     }
 
     func entityState(_ id: String) -> String? { queue.sync { state.entities[id]?["state"] as? String } }
@@ -194,8 +243,9 @@ final class FixtureServer: Sendable {
         } else if !state.online {
             status = "503 Service Unavailable"
         } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/states" {
-            status = "200 OK"
-            reply = Array(state.entities.values)
+            state.restStateReads += 1
+            status = state.blockRestStateReads ? "503 Service Unavailable" : "200 OK"
+            if !state.blockRestStateReads { reply = Array(state.entities.values) }
         } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/services" {
             status = "200 OK"
             func service(requiring feature: Int, domain: String = "fan", fields: [String: Any] = [:]) -> [String: Any] {
@@ -223,8 +273,11 @@ final class FixtureServer: Sendable {
                     status = "200 OK"
                     state.allLightsOffRequests += 1
                     for id in state.entities.keys.filter({ $0.hasPrefix("light.") }) where state.entities[id]?["state"] as? String == "on" {
-                        state.entities[id]?["state"] = "off"
-                        if let entity = state.entities[id] { reply.append(entity) }
+                        if var entity = state.entities[id] {
+                            entity["state"] = "off"
+                            updateEntity(id, state: entity)
+                            reply.append(entity)
+                        }
                     }
                 }
             } else if let entity = perform(action, data: data) {
@@ -263,7 +316,7 @@ final class FixtureServer: Sendable {
         connection.send(content: Data(header.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    private enum SocketPhase: Sendable { case auth, entityRegistry, areaRegistry, translations, finished }
+    private enum SocketPhase: Sendable { case auth, entityRegistry, areaRegistry, translations, stateSnapshot, stateStream, finished }
 
     private func upgradeSocket(headers: [String], on connection: NWConnection) {
         guard state.online else {
@@ -286,12 +339,17 @@ final class FixtureServer: Sendable {
                    next: .auth, prefix: Data(upgrade.utf8))
     }
 
+    private func closeSocket(_ connection: NWConnection) {
+        state.stateSubscribers.removeValue(forKey: ObjectIdentifier(connection))
+        connection.cancel()
+    }
+
     private func receiveSocket(on connection: NWConnection, phase: SocketPhase, buffer: Data) {
         if buffer.count >= 2 {
-            if buffer[0] == 0x88 { connection.cancel(); return }
-            // This fixture only handles short, complete, masked client text frames.
-            guard buffer[0] == 0x81, buffer[1] & 0x80 != 0, buffer[1] & 0x7F != 127 else {
-                connection.cancel()
+            let opcode = buffer[0]
+            if opcode == 0x88 { closeSocket(connection); return }
+            guard (opcode == 0x81 || opcode == 0x89), buffer[1] & 0x80 != 0, buffer[1] & 0x7F != 127 else {
+                closeSocket(connection)
                 return
             }
             let shortLength = Int(buffer[1] & 0x7F)
@@ -299,22 +357,34 @@ final class FixtureServer: Sendable {
             if buffer.count >= headerSize {
                 let length = shortLength == 126 ? Int(buffer[2]) * 256 + Int(buffer[3]) : shortLength
                 let start = headerSize + 4
-                guard length <= 16_384 else { connection.cancel(); return }
+                guard length <= 16_384 else { closeSocket(connection); return }
                 if buffer.count >= start + length {
                     let payload = Data(buffer[start..<(start + length)].enumerated().map {
                         $0.element ^ buffer[headerSize + $0.offset % 4]
                     })
-                    guard let message = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
-                        connection.cancel()
+                    let remainder = Data(buffer.dropFirst(start + length))
+                    if opcode == 0x89 {
+                        guard length < 126 else { closeSocket(connection); return }
+                        connection.send(content: Data([0x8a, UInt8(length)]) + payload,
+                                        completion: .contentProcessed { [weak self] error in
+                            guard let self else { connection.cancel(); return }
+                            guard error == nil else { self.closeSocket(connection); return }
+                            self.receiveSocket(on: connection, phase: phase, buffer: remainder)
+                        })
                         return
                     }
-                    respondToSocket(message, on: connection, phase: phase, remainder: Data(buffer.dropFirst(start + length)))
+                    guard let message = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+                        closeSocket(connection)
+                        return
+                    }
+                    respondToSocket(message, on: connection, phase: phase, remainder: remainder)
                     return
                 }
             }
         }
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, error in
-            guard let self, let data, !data.isEmpty, error == nil else { connection.cancel(); return }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, done, error in
+            guard let self else { connection.cancel(); return }
+            guard let data, !data.isEmpty, error == nil, !done else { self.closeSocket(connection); return }
             self.receiveSocket(on: connection, phase: phase, buffer: buffer + data)
         }
     }
@@ -327,6 +397,19 @@ final class FixtureServer: Sendable {
             let valid = token == Self.token || (token != nil && token == state.accessToken)
             sendSocket(["type": valid ? "auth_ok" : "auth_invalid", "ha_version": "2026.12.0"], on: connection,
                        next: valid ? .entityRegistry : nil, remainder: remainder)
+        case .entityRegistry where type == "subscribe_events":
+            guard let id = request["id"] as? Int, request["event_type"] as? String == "state_changed" else {
+                closeSocket(connection)
+                return
+            }
+            state.stateSubscribers[ObjectIdentifier(connection)] = (connection, id)
+            sendSocket(["id": id, "type": "result", "success": true, "result": NSNull()],
+                       on: connection, next: .stateSnapshot, remainder: remainder)
+        case .stateSnapshot where type == "get_states":
+            guard let id = request["id"] as? Int else { closeSocket(connection); return }
+            state.stateSnapshots += 1
+            sendSocket(["id": id, "type": "result", "success": true, "result": Array(state.entities.values)],
+                       on: connection, next: .stateStream, remainder: remainder)
         case .entityRegistry where type == "logbook/get_events":
             guard let id = request["id"] as? Int, let entities = request["entity_ids"] as? [String],
                   entities.count == 1, let entity = entities.first, let start = request["start_time"] as? String,
@@ -400,14 +483,22 @@ final class FixtureServer: Sendable {
             ]
             sendSocket(["id": id, "type": "result", "success": true, "result": areas],
                        on: connection, next: .finished, remainder: remainder)
-        default: connection.cancel()
+        default: closeSocket(connection)
         }
     }
 
     private func sendSocket(_ message: [String: Any], on connection: NWConnection, next: SocketPhase?,
                             remainder: Data = Data(), prefix: Data = Data()) {
+        connection.send(content: prefix + socketFrame(message), completion: .contentProcessed { [weak self] error in
+            guard let self else { connection.cancel(); return }
+            guard let next, error == nil else { self.closeSocket(connection); return }
+            self.receiveSocket(on: connection, phase: next, buffer: remainder)
+        })
+    }
+
+    private func socketFrame(_ message: [String: Any]) -> Data {
         let payload = try! JSONSerialization.data(withJSONObject: message)
-        var frame = prefix
+        var frame = Data()
         frame.append(0x81)
         if payload.count < 126 {
             frame.append(UInt8(payload.count))
@@ -415,10 +506,7 @@ final class FixtureServer: Sendable {
             frame.append(contentsOf: [126, UInt8(payload.count >> 8), UInt8(truncatingIfNeeded: payload.count)])
         }
         frame.append(payload)
-        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
-            guard let self, let next, error == nil else { connection.cancel(); return }
-            self.receiveSocket(on: connection, phase: next, buffer: remainder)
-        })
+        return frame
     }
 
     private func oauthResponse(method: Substring, target: URLComponents, body: Data) -> Reply? {
@@ -557,7 +645,7 @@ final class FixtureServer: Sendable {
             state.activity[id]?.append(["entity_id": id, "state": value, "when": Date.now.timeIntervalSince1970,
                                         "context_service": String(action.split(separator: "/").last ?? "")])
         }
-        state.entities[id] = entity
+        updateEntity(id, state: entity)
         return entity
     }
 }
