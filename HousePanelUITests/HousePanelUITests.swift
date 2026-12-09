@@ -218,7 +218,7 @@ final class HousePanelUITests: XCTestCase {
             ("Room temperature", "Show when", "on"),
             ("Home", "Hide when", "on"),
         ] {
-            press("Visibility for \(tile)", in: app)
+            press("Edit tile: \(tile)", in: app)
             app.buttons[effect].tap()
             press("visibility-choose-entity", in: app)
             press("visibility-entity-switch.fan", in: app)
@@ -228,7 +228,7 @@ final class HousePanelUITests: XCTestCase {
                 state.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "off".count) + value)
             }
             if tile == "Room temperature" { attachScreenshot(of: app, named: "Tile visibility rule") }
-            press("save-visibility", in: app)
+            press("save-tile", in: app)
         }
         press("save-dashboard", in: app)
 
@@ -255,7 +255,7 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    func testGermanDashboardAndEnglishRelaunch() throws {
+    func testGermanVacuumActionsAndTileNamesSurviveLanguageSwitch() throws {
         continueAfterFailure = false
         let server = try FixtureServer()
         let app = XCUIApplication()
@@ -293,15 +293,35 @@ final class HousePanelUITests: XCTestCase {
         press("Kurzinfos hinzufügen", in: app)
         press("pick-sensor.room_temperature", in: app)
         press("add-selected", in: app)
+        press("Link hinzufügen", in: app)
+        press("Tab „Zuhause“ öffnen", in: app)
+        for (original, renamed) in [("Rover", " Saugroboter "), ("Room temperature", "Klima"), ("Zuhause", "Startseite")] {
+            press("Kachel bearbeiten: \(original)", in: app)
+            let field = app.textFields["tile-name"]
+            XCTAssertEqual(field.placeholderValue, original)
+            field.tap()
+            field.typeText(renamed)
+            press("save-tile", in: app)
+        }
         press("save-dashboard", in: app)
 
         let badge = app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch
         let lamp = app.buttons["accessory-light.desk"]
+        let vacuum = app.buttons["accessory-vacuum.rover"]
+        assertLabel(badge, "Klima")
         assertLabel(badge, "21,5")
         assertLabel(lamp, "Desk lamp")
         assertValue(lamp, contains: "Aus")
+        XCTAssertEqual(vacuum.label, "Saugroboter")
         attachScreenshot(of: app, named: "German dashboard")
         press("accessory-vacuum.rover", in: app)
+        XCTAssertTrue(app.navigationBars["Saugroboter"].exists)
+        let start = app.buttons["start-vacuum.rover"]
+        let dock = app.buttons["return_to_base-vacuum.rover"]
+        assertLabel(start, "Starten")
+        assertLabel(dock, "Zur Ladestation")
+        XCTAssertLessThanOrEqual(dock.frame.height, start.frame.height + 4)
+        attachScreenshot(of: app, named: "German vacuum actions")
         press("clean-rooms-vacuum.rover", in: app)
         XCTAssertTrue(app.buttons["vacuum-room-kitchen"].waitForExistence(timeout: 4))
         assertLabel(app.buttons["vacuum-room-kitchen"], "Kitchen")
@@ -315,6 +335,29 @@ final class HousePanelUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Accessories"].exists)
         assertLabel(badge, "21.5")
         assertValue(lamp, contains: "Off")
+        XCTAssertEqual(vacuum.label, "Saugroboter")
+        assertLabel(badge, "Klima")
+        press("Open Startseite", in: app)
+        XCTAssertTrue(app.tabBars.buttons["Home"].isSelected)
+
+        press("Studio", in: app)
+        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        press("edit-section-Accessories", in: app)
+        press("Edit tile: Saugroboter", in: app)
+        let field = app.textFields["tile-name"]
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Saugroboter".count))
+        press("save-tile", in: app)
+        press("save-dashboard", in: app)
+        assertLabel(vacuum, "Rover")
+
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        press("accessory-vacuum.rover", in: app)
+        assertLabel(start, "Starten")
+        XCTAssertGreaterThan(start.frame.width, app.frame.width * 0.65)
     }
 
     @MainActor

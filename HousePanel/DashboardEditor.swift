@@ -167,7 +167,7 @@ private struct SectionEditor: View {
     @State private var picker: PickerRoute?
 
     private enum PickerRoute: Hashable, Identifiable {
-        case entities(TileLane), link, visibility(TileVisibilityTarget, title: String)
+        case entities(TileLane), link, tile(DashboardTileKey, sourceName: String)
         var id: Self { self }
     }
 
@@ -179,11 +179,11 @@ private struct SectionEditor: View {
             }
             Section("Badges") {
                 ForEach(section.badges, id: \.self) { id in
-                    visibilityRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.badgeSymbol ?? "questionmark.circle", target: .badge(id))
+                    tileRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.badgeSymbol ?? "questionmark.circle", key: .badge(id))
                 }
                 .onMove { section.badges.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { offsets in
-                    for index in offsets { section.visibility?[.badge(section.badges[index])] = nil }
+                    for index in offsets { section.removeSettings(for: .badge(section.badges[index])) }
                     section.badges.remove(atOffsets: offsets)
                 }
                 Button("Add badges", systemImage: "plus") { picker = .entities(.badges) }
@@ -192,16 +192,16 @@ private struct SectionEditor: View {
                 ForEach(section.tiles) { tile in
                     switch tile {
                     case let .entity(id):
-                        visibilityRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.kind.symbol ?? "questionmark.circle", target: .tile(tile))
+                        tileRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.kind.symbol ?? "questionmark.circle", key: .tile(tile))
                     case let .link(destination):
                         if let target = destination.describe(in: tabs) {
-                            visibilityRow(target.title, symbol: "arrow.up.right", target: .tile(tile))
+                            tileRow(target.title, symbol: "arrow.up.right", key: .tile(tile))
                         }
                     }
                 }
                 .onMove { section.tiles.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { offsets in
-                    for index in offsets { section.visibility?[.tile(section.tiles[index])] = nil }
+                    for index in offsets { section.removeSettings(for: .tile(section.tiles[index])) }
                     section.tiles.remove(atOffsets: offsets)
                 }
                 Button("Add controls", systemImage: "plus") { picker = .entities(.controls) }
@@ -225,24 +225,23 @@ private struct SectionEditor: View {
                 LinkDestinationPicker(tabs: tabs, source: section.id, existing: Set(section.tiles)) {
                     section.tiles.append(.link($0))
                 }
-            case let .visibility(target, title):
-                TileVisibilityEditor(title: title, model: model, rule: section.visibility?[target]) { rule in
-                    if let rule {
-                        if section.visibility == nil { section.visibility = [:] }
-                        section.visibility?[target] = rule
-                    } else {
-                        section.visibility?[target] = nil
-                    }
+            case let .tile(key, sourceName):
+                TileEditor(sourceName: sourceName, name: section.tileNames?[key], model: model, rule: section.visibility?[key]) { name, rule in
+                    if name != nil, section.tileNames == nil { section.tileNames = [:] }
+                    section.tileNames?[key] = name
+                    if rule != nil, section.visibility == nil { section.visibility = [:] }
+                    section.visibility?[key] = rule
                 }
             }
         }
     }
 
-    private func visibilityRow(_ name: String, symbol: String, target: TileVisibilityTarget) -> some View {
-        let effect = section.visibility?[target]?.effect
+    private func tileRow(_ sourceName: String, symbol: String, key: DashboardTileKey) -> some View {
+        let name = section.tileNames?[key] ?? sourceName
+        let effect = section.visibility?[key]?.effect
         let summary: LocalizedStringKey = effect == .showWhen ? "Show when" : effect == .hideWhen ? "Hide when" : "Always"
         return Button {
-            picker = .visibility(target, title: name)
+            picker = .tile(key, sourceName: sourceName)
         } label: {
             HStack {
                 Label(name, systemImage: symbol).foregroundStyle(.primary)
@@ -255,7 +254,7 @@ private struct SectionEditor: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Visibility for \(name)")
+        .accessibilityLabel("Edit tile: \(name)")
         .accessibilityValue(summary)
     }
 }

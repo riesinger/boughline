@@ -18,7 +18,7 @@ private struct DashboardView: View {
     @State private var jump: DashboardJump?
 
     private enum Sheet: Hashable, Identifiable {
-        case connection, editor, editTab(DashboardTab.ID), accessory(Entity.ID)
+        case connection, editor, editTab(DashboardTab.ID), accessory(Entity.ID, name: String?)
         var id: Self { self }
     }
 
@@ -53,8 +53,8 @@ private struct DashboardView: View {
             case .connection: ConnectionView(model: model)
             case .editor: DashboardEditor(model: model)
             case let .editTab(id): DashboardEditor(model: model, startTab: id)
-            case let .accessory(id):
-                AccessoryDetail(model: model, id: id)
+            case let .accessory(id, name):
+                AccessoryDetail(model: model, id: id, name: name)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .commandErrorAlert(model)
@@ -76,8 +76,8 @@ private struct DashboardView: View {
                     NavigationStack {
                         DashboardPage(model: model, tabID: tab.id, jump: $jump) {
                             sheet = .editTab(tab.id)
-                        } showAccessory: { id in
-                            sheet = .accessory(id)
+                        } showAccessory: { id, name in
+                            sheet = .accessory(id, name: name)
                         } openLink: { destination in
                             jump = DashboardJump(destination: destination)
                             model.select(destination.tabID)
@@ -143,7 +143,7 @@ private struct DashboardPage: View {
     let tabID: DashboardTab.ID
     @Binding var jump: DashboardJump?
     let editTab: () -> Void
-    let showAccessory: (Entity.ID) -> Void
+    let showAccessory: (Entity.ID, String?) -> Void
     let openLink: (DashboardDestination) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -204,7 +204,7 @@ private struct DashboardPage: View {
 
     private func group(_ section: DashboardSection) -> some View {
         let entities = model.entities
-        func isVisible(_ target: TileVisibilityTarget) -> Bool {
+        func isVisible(_ target: DashboardTileKey) -> Bool {
             guard let rule = section.visibility?[target] else { return true }
             return rule.isVisible(state: entities[rule.entityID]?.state)
         }
@@ -217,7 +217,8 @@ private struct DashboardPage: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
                         ForEach(badges, id: \.self) { id in
-                            EntityBadge(entity: model.entities[id], id: id)
+                            let entity = entities[id]
+                            EntityBadge(entity: entity, id: id, name: section.tileNames?[.badge(id)] ?? entity?.name ?? id)
                         }
                     }
                 }
@@ -227,11 +228,12 @@ private struct DashboardPage: View {
             if !tiles.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)], spacing: 10) {
                     ForEach(tiles) { tile in
+                        let name = section.tileNames?[.tile(tile)]
                         switch tile {
-                        case let .entity(id): accessory(id)
+                        case let .entity(id): accessory(id, name: name)
                         case let .link(destination):
                             if let target = destination.describe(in: model.dashboard.tabs) {
-                                linkTile(target) { openLink(destination) }
+                                linkTile(title: name ?? target.title, subtitle: target.subtitle, symbol: target.symbol) { openLink(destination) }
                             }
                         }
                     }
@@ -248,16 +250,16 @@ private struct DashboardPage: View {
     }
 
     @ViewBuilder
-    private func accessory(_ id: Entity.ID) -> some View {
+    private func accessory(_ id: Entity.ID, name: String?) -> some View {
         if let entity = model.entities[id] {
-            AccessoryTile(entity: entity, online: model.isOnline, busy: model.pending.contains(id)) {
-                showAccessory(id)
+            AccessoryTile(entity: entity, name: name ?? entity.name, online: model.isOnline, busy: model.pending.contains(id)) {
+                showAccessory(id, name)
             } send: { action in
                 Task { await model.send(action, to: id) }
             }
         } else {
             VStack(alignment: .leading, spacing: 3) {
-                Label(id, systemImage: "questionmark.circle")
+                Label(name ?? id, systemImage: "questionmark.circle")
                     .font(.subheadline.weight(.semibold))
                 let message: LocalizedStringKey = model.isOnline ? "Entity not found" : "Waiting for Home Assistant"
                 Text(message)
@@ -270,17 +272,17 @@ private struct DashboardPage: View {
         }
     }
 
-    private func linkTile(_ target: (title: String, subtitle: String, symbol: String), open: @escaping () -> Void) -> some View {
+    private func linkTile(title: String, subtitle: String, symbol: String, open: @escaping () -> Void) -> some View {
         Button(action: open) {
             HStack(spacing: 8) {
-                Image(systemName: target.symbol)
+                Image(systemName: symbol)
                     .font(.body.weight(.medium))
                     .frame(width: 38, height: 38)
                     .foregroundStyle(.tint)
                     .background(Color.accentColor.opacity(0.10), in: .circle)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(target.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Text(target.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -291,8 +293,8 @@ private struct DashboardPage: View {
             .contentShape(.rect(cornerRadius: 22))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open \(target.title)")
-        .accessibilityValue(target.subtitle)
+        .accessibilityLabel("Open \(title)")
+        .accessibilityValue(subtitle)
     }
 }
 

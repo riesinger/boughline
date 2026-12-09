@@ -1,18 +1,20 @@
 import SwiftUI
 
-struct TileVisibilityEditor: View {
-    let title: String
+struct TileEditor: View {
+    let sourceName: String
     let model: HomeModel
-    let save: (TileVisibility?) -> Void
+    let save: (String?, TileVisibility?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var name: String
     @State private var effect: TileVisibility.Effect?
     @State private var entityID: String
     @Environment(\.locale) private var locale
     @State private var comparison: TileVisibility.Comparison
     @State private var value: String
 
-    init(title: String, model: HomeModel, rule: TileVisibility?, save: @escaping (TileVisibility?) -> Void) {
-        self.title = title
+    init(sourceName: String, name: String?, model: HomeModel, rule: TileVisibility?, save: @escaping (String?, TileVisibility?) -> Void) {
+        self.sourceName = sourceName
+        _name = State(initialValue: name ?? "")
         self.model = model
         self.save = save
         _effect = State(initialValue: rule?.effect)
@@ -24,7 +26,15 @@ struct TileVisibilityEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(title) {
+                Section {
+                    TextField("Tile name", text: $name, prompt: Text(sourceName))
+                        .accessibilityIdentifier("tile-name")
+                } header: {
+                    Text("Tile name")
+                } footer: {
+                    Text("Leave blank to use the original name.")
+                }
+                Section("Visibility") {
                     Picker("Visibility", selection: $effect) {
                         Text("Always").tag(nil as TileVisibility.Effect?)
                         Text("Show when").tag(TileVisibility.Effect.showWhen as TileVisibility.Effect?)
@@ -61,17 +71,18 @@ struct TileVisibilityEditor: View {
                     }
                 }
             }
-            .navigationTitle("Tile visibility")
+            .navigationTitle("Edit tile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save visibility", role: .confirm) {
-                        save(effect.map { TileVisibility(effect: $0, entityID: entityID, comparison: comparison, value: ruleValue) })
+                    Button("Save tile", role: .confirm) {
+                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        save(trimmed.isEmpty ? nil : trimmed, effect.map { TileVisibility(effect: $0, entityID: entityID, comparison: comparison, value: ruleValue) })
                         dismiss()
                     }
                     .disabled(effect != nil && (entityID.isEmpty || !comparison.accepts(ruleValue)))
-                    .accessibilityIdentifier("save-visibility")
+                    .accessibilityIdentifier("save-tile")
                 }
             }
         }

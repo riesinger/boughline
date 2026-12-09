@@ -1019,7 +1019,7 @@
         }
       }
     },
-    "Save visibility": {
+    "Save tile": {
       "localizations": {
         "de": {
           "stringUnit": {
@@ -1259,12 +1259,12 @@
         }
       }
     },
-    "Tile visibility": {
+    "Tile name": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sichtbarkeit der Kachel"
+            "value": "Kachelname"
           }
         }
       }
@@ -1399,12 +1399,32 @@
         }
       }
     },
-    "Visibility for %@": {
+    "Edit tile: %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sichtbarkeit für %@"
+            "value": "Kachel bearbeiten: %@"
+          }
+        }
+      }
+    },
+    "Edit tile": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kachel bearbeiten"
+          }
+        }
+      }
+    },
+    "Leave blank to use the original name.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lass das Feld leer, um den ursprünglichen Namen zu verwenden."
           }
         }
       }

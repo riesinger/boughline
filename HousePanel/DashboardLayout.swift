@@ -12,13 +12,7 @@ struct Dashboard: Codable {
         })
         for tab in tabs.indices {
             for section in tabs[tab].sections.indices {
-                tabs[tab].sections[section].tiles.removeAll { tile in
-                    guard case let .link(destination) = tile else { return false }
-                    return !destinations.contains(destination)
-                }
-                tabs[tab].sections[section].visibility = tabs[tab].sections[section].visibility?.filter { target, _ in
-                    if case let .tile(.link(destination)) = target { destinations.contains(destination) } else { true }
-                }
+                tabs[tab].sections[section].removeLinks(notIn: destinations)
             }
         }
     }
@@ -93,10 +87,11 @@ struct DashboardSection: Codable, Identifiable {
     var defaultName: DashboardDefaultName?
     var badges: [String] = []
     var tiles: [DashboardTile] = []
-    var visibility: [TileVisibilityTarget: TileVisibility]?
+    var visibility: [DashboardTileKey: TileVisibility]?
+    var tileNames: [DashboardTileKey: String]?
 
     private enum CodingKeys: String, CodingKey {
-        case id, defaultName, badges, tiles, visibility
+        case id, defaultName, badges, tiles, visibility, tileNames
         case customName = "name"
     }
 
@@ -111,6 +106,23 @@ struct DashboardSection: Codable, Identifiable {
             if case let .entity(id) = tile { id } else { nil }
         })
     }
+
+    mutating func removeSettings(for key: DashboardTileKey) {
+        visibility?[key] = nil
+        tileNames?[key] = nil
+    }
+
+    fileprivate mutating func removeLinks(notIn destinations: Set<DashboardDestination>) {
+        func isDangling(_ tile: DashboardTile) -> Bool {
+            if case let .link(destination) = tile { !destinations.contains(destination) } else { false }
+        }
+        func keep(_ key: DashboardTileKey) -> Bool {
+            if case let .tile(tile) = key { !isDangling(tile) } else { true }
+        }
+        tiles.removeAll(where: isDangling)
+        visibility = visibility?.filter { keep($0.key) }
+        tileNames = tileNames?.filter { keep($0.key) }
+    }
 }
 
 enum DashboardTile: Codable, Hashable, Identifiable {
@@ -120,7 +132,7 @@ enum DashboardTile: Codable, Hashable, Identifiable {
     var id: Self { self }
 }
 
-enum TileVisibilityTarget: Codable, Hashable {
+enum DashboardTileKey: Codable, Hashable {
     case badge(String)
     case tile(DashboardTile)
 }

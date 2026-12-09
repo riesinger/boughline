@@ -3,6 +3,7 @@ import SwiftUI
 struct EntityBadge: View {
     let entity: Entity?
     let id: String
+    let name: String
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -12,7 +13,7 @@ struct EntityBadge: View {
                 .foregroundStyle(.tint)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entity?.name ?? id)
+                Text(name)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(entity?.value(locale: locale) ?? "—")
@@ -32,6 +33,7 @@ struct EntityBadge: View {
 
 struct AccessoryTile: View {
     let entity: Entity
+    let name: String
     let online: Bool
     let busy: Bool
     let showDetail: () -> Void
@@ -58,7 +60,7 @@ struct AccessoryTile: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(entity.isOn ? Text("Turn off \(entity.name)") : Text("Turn on \(entity.name)"))
+                    .accessibilityLabel(entity.isOn ? Text("Turn off \(name)") : Text("Turn on \(name)"))
                     .accessibilityIdentifier("power-\(entity.id)")
                     .disabled(!canSend)
                     openButton { nameAndState }
@@ -82,7 +84,7 @@ struct AccessoryTile: View {
 
     private var nameAndState: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(entity.name)
+            Text(name)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(2)
             Text(state)
@@ -100,7 +102,7 @@ struct AccessoryTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("accessory-\(entity.id)")
-        .accessibilityLabel(entity.name)
+        .accessibilityLabel(name)
         .accessibilityValue(state)
         .accessibilityHint("Opens accessory controls")
     }
@@ -135,6 +137,7 @@ private struct AccessoryIcon: View {
 struct AccessoryDetail: View {
     let model: HomeModel
     let id: Entity.ID
+    let name: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
 
@@ -148,7 +151,7 @@ struct AccessoryDetail: View {
                     ContentUnavailableView("Entity not found", systemImage: "questionmark.circle")
                 }
             }
-            .navigationTitle(entity?.name ?? id)
+            .navigationTitle(name ?? entity?.name ?? id)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -179,19 +182,25 @@ struct AccessoryDetail: View {
             VStack(spacing: 16) {
                 if !actions.isEmpty {
                     GlassEffectContainer(spacing: 8) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 106), spacing: 8)], spacing: 8) {
-                            ForEach(actions, id: \.self) { action in
-                                Button { send(action) } label: {
-                                    Label {
-                                        Text(action.title)
-                                    } icon: {
-                                        Image(systemName: action.symbol)
+                        ViewThatFits(in: .horizontal) {
+                            if actions.count > 1 {
+                                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                                    ForEach(0..<((actions.count + 1) / 2), id: \.self) { row in
+                                        GridRow {
+                                            actionButton(actions[2 * row], singleLine: true)
+                                            if 2 * row + 1 < actions.count {
+                                                actionButton(actions[2 * row + 1], singleLine: true)
+                                            } else {
+                                                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                                            }
+                                        }
                                     }
-                                    .frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(.glass)
-                                .controlSize(.large)
-                                .accessibilityIdentifier("\(action.service)-\(id)")
+                            }
+                            VStack(spacing: 8) {
+                                ForEach(actions, id: \.self) { action in
+                                    actionButton(action)
+                                }
                             }
                         }
                     }
@@ -227,6 +236,21 @@ struct AccessoryDetail: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity)
+    }
+
+    private func actionButton(_ action: DeviceAction, singleLine: Bool = false) -> some View {
+        Button { send(action) } label: {
+            Label {
+                Text(action.title).multilineTextAlignment(.center)
+            } icon: {
+                Image(systemName: action.symbol)
+            }
+            .fixedSize(horizontal: singleLine, vertical: true)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .accessibilityIdentifier("\(action.service)-\(id)")
     }
 
     private func send(_ action: DeviceAction) {
