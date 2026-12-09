@@ -1,0 +1,19 @@
+# Boughline
+
+Boughline is a native SwiftUI dashboard for Home Assistant. The iOS app and the optional Home Assistant integration live in this repository.
+
+## iOS app
+
+Open `Boughline.xcodeproj` and run the `Boughline` scheme using Xcode with the iOS 27 SDK or later. Boughline supports iOS 27 and later. Sign in to your Home Assistant server from the app to create and use your dashboard.
+
+## Dashboard sync with HACS
+
+The integration requires Home Assistant 2026.12.0 or later.
+
+1. Open HACS and choose **Custom repositories** from the three-dot menu.
+2. Enter `https://github.com/riesinger/boughline` and select **Integration**.
+3. Download **Boughline**.
+4. Add `boughline:` to `configuration.yaml` and restart Home Assistant.
+5. In Boughline, open **Dashboard options → Dashboard sync**. Enable sync on each device using the same Home Assistant account.
+
+See the [integration guide](custom_components/boughline/README.md) for manual installation and dashboard sharing, or follow the [upgrade steps](custom_components/boughline/README.md#upgrade-from-version-010) for version 0.1.0.

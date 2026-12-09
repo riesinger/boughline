@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct HousePanelApp: App {
+struct BoughlineApp: App {
     @State private var model = HomeModel()
 
     var body: some Scene {
@@ -25,7 +25,7 @@ private struct DashboardView: View {
     }
 
     private enum Sheet: Hashable, Identifiable {
-        case connection, editor, editTab(DashboardTab.ID)
+        case connection, sync, editor, editTab(DashboardTab.ID)
         case accessory(Entity.ID, name: String?, modeEntityID: Entity.ID?, fromSearch: Bool)
         var id: Self { self }
     }
@@ -37,7 +37,7 @@ private struct DashboardView: View {
         let searchAccessory: Entity.ID?
     }
 
-    private struct DiscoveryKey: Equatable {
+    private struct SessionTaskKey: Equatable {
         let active: Bool
         let session: UUID
     }
@@ -57,20 +57,25 @@ private struct DashboardView: View {
         return model.dashboardScope
     }
 
-    private var needsEntityCatalog: Bool {
+    private var isEditingDashboard: Bool {
         switch sheet {
         case .editor, .editTab: true
-        default: isSearchTabSelected
+        default: false
         }
     }
 
     var body: some View {
         let homeActive = scenePhase == .active && !isSearchTabSelected && model.dashboard.selectedTab?.isHome == true
-        let recommendationDiscovery = DiscoveryKey(active: homeActive, session: model.sessionID)
+        let recommendationDiscovery = SessionTaskKey(active: homeActive, session: model.sessionID)
         let monitor = MonitorKey(active: scenePhase == .active,
                                  session: model.sessionID,
                                  scope: liveScope, searchAccessory: searchAccessoryID)
-        let discovery = DiscoveryKey(active: scenePhase == .active && needsEntityCatalog, session: monitor.session)
+        let discovery = SessionTaskKey(active: monitor.active && (isEditingDashboard || isSearchTabSelected),
+                                       session: monitor.session)
+        let sync = SessionTaskKey(
+            active: monitor.active && model.dashboardSync != nil && !model.needsSignIn && !isEditingDashboard,
+            session: monitor.session
+        )
         ZStack {
             if model.server != nil, let selected = model.dashboard.selectedTab {
                 tabs(selected: selected.id)
@@ -87,6 +92,9 @@ private struct DashboardView: View {
                 await model.discoverRecommendationSources()
             }
         }
+        .task(id: sync) {
+            if sync.active { await model.monitorDashboardSync() }
+        }
         .task(id: discovery) {
             if discovery.active { await model.discoverEntities() }
         }
@@ -101,6 +109,7 @@ private struct DashboardView: View {
         .sheet(item: $sheet, onDismiss: placePendingEntity) { route in
             switch route {
             case .connection: ConnectionView(model: model)
+            case .sync: DashboardSyncView(model: model)
             case .editor: DashboardEditor(model: model)
             case let .editTab(id): DashboardEditor(model: model, startTab: id)
             case let .accessory(id, name, modeEntityID, fromSearch):
@@ -151,6 +160,12 @@ private struct DashboardView: View {
                                 Menu {
                                     Button("Edit this tab", systemImage: "square.and.pencil") { sheet = .editTab(tab.id) }
                                     Button("Edit dashboard", systemImage: "square.grid.2x2") { sheet = .editor }
+                                    Button {
+                                        sheet = .sync
+                                    } label: {
+                                        Label("Dashboard sync", systemImage: model.dashboardConflict == nil
+                                              ? "arrow.trianglehead.clockwise" : "exclamationmark.triangle")
+                                    }
                                     Button("Connection settings", systemImage: "gearshape") { sheet = .connection }
                                 } label: {
                                     Label("Dashboard options", systemImage: "ellipsis")
@@ -187,9 +202,15 @@ private struct DashboardView: View {
     private var onboarding: some View {
         ScrollView {
             ContentUnavailableView {
-                Label("House Panel", systemImage: "house.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.tint)
+                Label {
+                    Text(verbatim: "Boughline")
+                } icon: {
+                    Image(.welcomeMark)
+                        .resizable()
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .accessibilityHidden(true)
+                }
             } description: {
                 if let error = model.startupError {
                     Text(error)

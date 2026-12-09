@@ -6,13 +6,15 @@ import Network
 final class FixtureServer: Sendable {
     static let token = "fixture-token"
 
-    private let queue = DispatchQueue(label: "HousePanelUITests.fixture")
+    private let queue = DispatchQueue(label: "BoughlineUITests.fixture")
     private let listener: NWListener
     private let basePath = "/house"
     // All reads and writes take place on queue.
     private let state = State()
 
     private final class State: @unchecked Sendable {
+        var dashboardRevision: String?
+        var dashboardLayout: String?
         var online = true
         var entities: [String: [String: Any]] = [:]
         var authorization: (challenge: String, state: String)?
@@ -111,6 +113,17 @@ final class FixtureServer: Sendable {
     deinit { listener.cancel() }
 
     var address: String { "http://127.0.0.1:\(listener.port!.rawValue)\(basePath)/" }
+
+    var syncedDashboard: String? { queue.sync { state.dashboardLayout } }
+
+    func replaceSyncedDashboard(tab: String) {
+        queue.sync {
+            let remoteTab: [String: Any] = ["id": UUID().uuidString, "name": tab, "icon": "house", "sections": []]
+            let data = try! JSONSerialization.data(withJSONObject: ["tabs": [remoteTab]])
+            state.dashboardRevision = UUID().uuidString.lowercased()
+            state.dashboardLayout = data.base64EncodedString()
+        }
+    }
 
     func failRequests() {
         queue.sync {
@@ -299,6 +312,11 @@ final class FixtureServer: Sendable {
             status = "401 Unauthorized"
         } else if !state.online {
             status = "503 Service Unavailable"
+        } else if request.count >= 2, let target = URLComponents(string: String(request[1])),
+                  target.path == "\(basePath)/api/boughline/v1/dashboard" {
+            let reply = dashboardResponse(method: request[0], target: target, body: body)
+            send(reply.status, body: reply.body, to: connection)
+            return
         } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/" {
             let reply = Reply.json(["message": "API running."])
             send(reply.status, body: reply.body, to: connection)
@@ -359,6 +377,31 @@ final class FixtureServer: Sendable {
             state.heldLightColorReply = { [weak self] in self?.send(status, body: payload, to: connection) }
         } else {
             send(status, body: payload, to: connection)
+        }
+    }
+
+    private func dashboardResponse(method: Substring, target: URLComponents, body: Data) -> Reply {
+        var snapshot: [String: Any] = ["owner": "fixture-user"]
+        snapshot["revision"] = state.dashboardRevision
+        snapshot["layout"] = state.dashboardLayout
+        if method == "GET" {
+            if target.queryItems?.first(where: { $0.name == "revision" })?.value == state.dashboardRevision {
+                snapshot["layout"] = nil
+            }
+            return .json(snapshot)
+        }
+        let write = (try? JSONSerialization.jsonObject(with: body)) as? [String: String] ?? [:]
+        switch write["action"] {
+        case "save":
+            guard write["owner"] == "fixture-user" else { return .json([:], status: "403 Forbidden") }
+            guard write["base"] == state.dashboardRevision else { return .json(snapshot, status: "409 Conflict") }
+            state.dashboardRevision = write["revision"]
+            state.dashboardLayout = write["layout"]
+            snapshot["revision"] = state.dashboardRevision
+            snapshot["layout"] = nil
+            return .json(snapshot)
+        default:
+            return .json([:], status: "400 Bad Request")
         }
     }
 

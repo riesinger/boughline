@@ -41,7 +41,7 @@ struct ConnectionView: View {
                     }
                     .accessibilityIdentifier("sign-in")
                 } footer: {
-                    Text("Enter your password on your Home Assistant server, not in House Panel.")
+                    Text("Enter your password on your Home Assistant server, not in Boughline.")
                 }
                 Section {
                     DisclosureGroup("Use an access token", isExpanded: $useAccessToken) {

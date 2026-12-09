@@ -6,6 +6,7 @@ struct ServerCredentials: Codable, Equatable, Sendable {
     let url: URL
     let token: String
     var oauth: OAuthSession? = nil
+    var dashboardStorageID: UUID? = nil
 }
 
 enum ServerAddress {
@@ -77,7 +78,7 @@ enum HomeAssistantError: LocalizedError {
 enum CredentialStore {
     private static var item: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.riesinger.housepanel.connection",
+         kSecAttrService as String: "dev.riesinger.boughline.connection",
          kSecAttrAccount as String: "home-assistant"]
     }
 

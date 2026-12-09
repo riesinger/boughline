@@ -1,6 +1,6 @@
 import XCTest
 
-extension HousePanelUITests {
+extension BoughlineUITests {
     @MainActor
     func testHomeRecommendsLiveActivitiesAndRemembersFrequentAccessories() throws {
         continueAfterFailure = false

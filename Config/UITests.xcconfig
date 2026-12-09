@@ -1,6 +1,6 @@
-PRODUCT_NAME = HousePanelUITests
-PRODUCT_BUNDLE_IDENTIFIER = com.riesinger.housepanel.uitests
+PRODUCT_NAME = BoughlineUITests
+PRODUCT_BUNDLE_IDENTIFIER = dev.riesinger.boughline.uitests
 CODE_SIGN_STYLE = Automatic
 GENERATE_INFOPLIST_FILE = YES
 TARGETED_DEVICE_FAMILY = 1,2
-TEST_TARGET_NAME = HousePanel
+TEST_TARGET_NAME = Boughline

@@ -1,6 +1,6 @@
 import XCTest
 
-extension HousePanelUITests {
+extension BoughlineUITests {
     @MainActor
     func testETAProgressUsesStartTimeAndReachesDeadlineWithoutNewState() throws {
         continueAfterFailure = false

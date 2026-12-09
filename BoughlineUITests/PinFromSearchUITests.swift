@@ -1,6 +1,6 @@
 import XCTest
 
-extension HousePanelUITests {
+extension BoughlineUITests {
     @MainActor
     func testPinSearchResultsToSelectedDashboardSections() throws {
         continueAfterFailure = false

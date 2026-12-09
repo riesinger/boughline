@@ -24,6 +24,11 @@ final class HomeModel {
     private(set) var sessionID = UUID()
     private(set) var startupError: String?
     var commandError: String?
+    private(set) var dashboardSync: DashboardSyncState?
+    private(set) var dashboardConflict: SyncedDashboard?
+    private(set) var dashboardSyncError: String?
+    private var dashboardSyncOperation: UUID?
+    private var dashboardStorageID: UUID?
 
     private var credentials: ServerCredentials?
     private var tokenRefresh: Task<ServerCredentials, Error>?
@@ -89,9 +94,19 @@ final class HomeModel {
         }
     }
 
-    private func saveConnection(_ granted: ServerCredentials) async throws {
-        try await HomeAssistantClient(credentials: granted).validateConnection()
+    private func saveConnection(_ connection: ServerCredentials) async throws {
+        try await HomeAssistantClient(credentials: connection).validateConnection()
         if let tokenRefresh { _ = try? await tokenRefresh.value }
+        var granted = connection
+        if connection.url == server {
+            if credentials?.token == connection.token {
+                granted.dashboardStorageID = dashboardStorageID
+            } else if let owner = dashboardSync?.owner,
+                      let remote = try? await HomeAssistantClient(credentials: connection).syncedDashboard(),
+                      remote.owner == owner {
+                granted.dashboardStorageID = dashboardStorageID
+            }
+        }
         try Task.checkCancellation()
         try CredentialStore.save(granted)
         let previous = credentials
@@ -110,9 +125,12 @@ final class HomeModel {
         let previous = credentials
         try CredentialStore.remove()
         sessionID = UUID()
+        layoutRevision = 0
         resetServiceCatalog()
         resetLightEdits()
         credentials = nil
+        dashboardStorageID = nil
+        resetDashboardSync()
         startupError = nil
         server = nil
         accessoryUsage = [:]
@@ -135,10 +153,12 @@ final class HomeModel {
 
     private func activate(_ credentials: ServerCredentials) {
         sessionID = UUID()
+        layoutRevision = 0
         resetServiceCatalog()
         resetLightEdits()
         resetEntityStates()
         self.credentials = credentials
+        dashboardStorageID = credentials.dashboardStorageID
         tokenRefresh?.cancel()
         tokenRefresh = nil
         server = credentials.url
@@ -149,6 +169,15 @@ final class HomeModel {
         isTurningOffAllLights = false
         let usageData = UserDefaults.standard.data(forKey: usageKey(credentials.url))
         accessoryUsage = usageData.flatMap { try? JSONDecoder().decode([Entity.ID: AccessoryUse].self, from: $0) } ?? [:]
+        resetDashboardSync()
+        if let key = scopedDashboardKey,
+           let data = UserDefaults.standard.data(forKey: key),
+           let saved = try? JSONDecoder().decode(DashboardSyncCache.self, from: data),
+           !saved.dashboard.tabs.isEmpty {
+            dashboard = saved.dashboard
+            dashboardSync = saved.sync
+            return
+        }
         let data = UserDefaults.standard.data(forKey: dashboardKey(credentials.url))
         let saved = data.flatMap { try? JSONDecoder().decode(Dashboard.self, from: $0) }
         dashboard = if let saved, !saved.tabs.isEmpty { saved } else { Dashboard() }
@@ -486,7 +515,8 @@ final class HomeModel {
         let task = Task {
             defer { if session == sessionID { tokenRefresh = nil } }
             do {
-                let updated = try await HomeAssistantAuthorization.refresh(server: stored.url, session: oauth)
+                var updated = try await HomeAssistantAuthorization.refresh(server: stored.url, session: oauth)
+                updated.dashboardStorageID = stored.dashboardStorageID
                 guard session == sessionID else { throw CancellationError() }
                 try CredentialStore.save(updated)
                 credentials = updated
@@ -538,15 +568,176 @@ final class HomeModel {
     private func commitLayoutChange() {
         dashboard.selection = dashboard.selectedTab?.id
         layoutRevision += 1
+        if dashboardSync != nil { dashboardSync?.pending = DashboardSyncState.newRevision() }
         saveDashboard()
     }
 
     private func saveDashboard() {
-        guard let server, let data = try? JSONEncoder().encode(dashboard) else { return }
-        UserDefaults.standard.set(data, forKey: dashboardKey(server))
+        guard let server else { return }
+        if let key = scopedDashboardKey, dashboardSync != nil || UserDefaults.standard.data(forKey: key) != nil {
+            let cache = DashboardSyncCache(dashboard: dashboard, sync: dashboardSync)
+            if let data = try? JSONEncoder().encode(cache) { UserDefaults.standard.set(data, forKey: key) }
+        } else if let data = try? JSONEncoder().encode(dashboard) {
+            UserDefaults.standard.set(data, forKey: dashboardKey(server))
+        }
     }
 
     private func usageKey(_ url: URL) -> String { "accessoryUsage.\(url.absoluteString)" }
 
     private func dashboardKey(_ url: URL) -> String { "dashboard.\(url.absoluteString)" }
+}
+
+extension HomeModel {
+    private var scopedDashboardKey: String? {
+        dashboardStorageID.map { "dashboard.sync.\($0.uuidString)" }
+    }
+
+    private func resetDashboardSync() {
+        dashboardSync = nil
+        dashboardConflict = nil
+        dashboardSyncError = nil
+        dashboardSyncOperation = nil
+    }
+
+    func enableDashboardSync() async throws {
+        let session = sessionID
+        let remote = try await withClient { try await $0.syncedDashboard() }
+        try checkDashboardSession(session)
+        if let stored = credentials, stored.dashboardStorageID == nil {
+            var updated = stored
+            updated.dashboardStorageID = UUID()
+            try CredentialStore.save(updated)
+            credentials = updated
+            dashboardStorageID = updated.dashboardStorageID
+        }
+        let hasLocalLayout = layoutRevision > 0 || server.map {
+            UserDefaults.standard.data(forKey: dashboardKey($0)) != nil
+        } == true || scopedDashboardKey.flatMap { UserDefaults.standard.data(forKey: $0) } != nil
+
+        if remote.revision != nil, hasLocalLayout {
+            _ = try remote.dashboard()
+            dashboardSync = DashboardSyncState(owner: remote.owner, pending: DashboardSyncState.newRevision())
+            dashboardConflict = remote
+        } else if let revision = remote.revision {
+            let layout = try remote.dashboard()
+            dashboardSync = DashboardSyncState(owner: remote.owner, base: revision)
+            applySyncedDashboard(layout)
+        } else {
+            dashboardSync = DashboardSyncState(owner: remote.owner, pending: DashboardSyncState.newRevision())
+        }
+        dashboardSyncError = nil
+        saveDashboard()
+    }
+
+    func disableDashboardSync() {
+        resetDashboardSync()
+        saveDashboard()
+    }
+
+    func resolveDashboardConflict(keepLocal: Bool) throws {
+        guard let remote = dashboardConflict, dashboardSync?.owner == remote.owner else { return }
+        if keepLocal {
+            dashboardSync?.base = remote.revision
+            dashboardSync?.pending = DashboardSyncState.newRevision()
+        } else {
+            let layout = try remote.dashboard()
+            dashboardSync?.base = remote.revision
+            dashboardSync?.pending = nil
+            applySyncedDashboard(layout)
+        }
+        dashboardConflict = nil
+        saveDashboard()
+    }
+
+    func monitorDashboardSync() async {
+        while !Task.isCancelled {
+            let revision = layoutRevision
+            await syncDashboard()
+            // Check for local edits promptly and otherwise poll for remote changes every 20 seconds.
+            for _ in 0..<20 {
+                do { try await Task.sleep(for: .seconds(1)) }
+                catch { return }
+                if revision != layoutRevision { break }
+            }
+        }
+    }
+
+    func syncDashboard() async {
+        guard let state = dashboardSync, dashboardConflict == nil, dashboardSyncOperation == nil else { return }
+        let session = sessionID
+        let operation = UUID()
+        dashboardSyncOperation = operation
+        defer { if dashboardSyncOperation == operation { dashboardSyncOperation = nil } }
+        do {
+            let remote: SyncedDashboard
+            if state.pending != nil {
+                let layout = try encodedDashboardLayout()
+                remote = try await withClient { try await $0.saveSyncedDashboard(layout, state: state) }
+            } else {
+                remote = try await withClient { try await $0.syncedDashboard(knownRevision: state.base) }
+            }
+            try checkDashboardSession(session)
+            guard dashboardSyncOperation == operation else { return }
+            guard remote.owner == state.owner else { throw DashboardSyncError.accountChanged }
+
+            if let sent = state.pending, remote.revision == sent {
+                dashboardSync?.base = sent
+                if dashboardSync?.pending == sent { dashboardSync?.pending = nil }
+            } else if remote.revision != state.base || state.pending != nil {
+                if dashboardSync?.pending != nil {
+                    if remote.revision != nil { _ = try remote.dashboard() }
+                    dashboardConflict = remote
+                } else if remote.revision != nil {
+                    let layout = try remote.dashboard()
+                    dashboardSync?.base = remote.revision
+                    applySyncedDashboard(layout)
+                } else {
+                    dashboardSync?.base = nil
+                    dashboardSync?.pending = DashboardSyncState.newRevision()
+                }
+            } else {
+                dashboardSyncError = nil
+                return
+            }
+            dashboardSyncError = nil
+            saveDashboard()
+        } catch {
+            guard !Task.isCancelled, session == sessionID, dashboardSyncOperation == operation else { return }
+            dashboardSyncError = error.localizedDescription
+        }
+    }
+
+    func createDashboardShare() async throws -> String {
+        let session = sessionID
+        let layout = try encodedDashboardLayout()
+        let code = try await withClient { try await $0.shareDashboard(layout) }
+        try checkDashboardSession(session)
+        return code
+    }
+
+    func importDashboardShare(_ code: String) async throws {
+        let session = sessionID
+        let layout = try await withClient { try await $0.redeemDashboard(code) }
+        try checkDashboardSession(session)
+        updateDashboard(layout)
+    }
+
+    private func encodedDashboardLayout() throws -> Data {
+        var layout = dashboard
+        layout.selection = nil
+        return try JSONEncoder().encode(layout)
+    }
+
+    private func applySyncedDashboard(_ layout: Dashboard) {
+        let selection = dashboard.selection
+        dashboard = layout
+        dashboard.selection = selection
+        dashboard.selection = dashboard.selectedTab?.id
+        layoutRevision += 1
+    }
+
+    private func checkDashboardSession(_ session: UUID) throws {
+        try Task.checkCancellation()
+        guard session == sessionID, credentials != nil else { throw CancellationError() }
+    }
 }
