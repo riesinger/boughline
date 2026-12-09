@@ -38,6 +38,9 @@ private struct DashboardView: View {
             guard scenePhase == .active, model.server != nil else { return }
             await model.monitor()
         }
+        .onChange(of: model.needsSignIn) { _, expired in
+            if expired, sheet == nil { sheet = .connection }
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .connection: ConnectionView(model: model)

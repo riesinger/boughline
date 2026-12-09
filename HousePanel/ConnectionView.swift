@@ -1,12 +1,18 @@
+import AuthenticationServices
 import SwiftUI
 
 struct ConnectionView: View {
+    private enum Operation { case signIn, accessToken, disconnect }
+
     let model: HomeModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.webAuthenticationSession) private var browser
+    @FocusState private var editingAddress: Bool
     @State private var address = ""
     @State private var token = ""
     @State private var error: String?
-    @State private var busy = false
+    @State private var operation: Operation?
+    @State private var useAccessToken = false
     @State private var confirmDisconnect = false
 
     var body: some View {
@@ -18,32 +24,45 @@ struct ConnectionView: View {
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($editingAddress)
                         .accessibilityIdentifier("server-url")
                 } header: {
                     Text("Home Assistant URL")
                 } footer: {
-                    Text("Use HTTPS when possible and always when connecting remotely. With local HTTP, the token travels unencrypted.")
+                    Text("Use HTTPS whenever possible. On local HTTP, sign-in credentials and tokens travel unencrypted.")
                 }
                 Section {
-                    SecureField("Long-lived access token", text: $token)
-                        .keyboardType(.asciiCapable)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("access-token")
-                } header: {
-                    Text("Access token")
-                } footer: {
-                    Text(model.server == nil
-                         ? "In Home Assistant, open your profile → Security → Long-lived access tokens. Create a token and paste it here."
-                         : "Leave this blank to keep your current token for this URL. For a different URL, enter its own token.")
-                }
-                Section {
-                    Button(action: connect) {
+                    Button { run(.signIn, perform: signIn) } label: {
                         HStack {
-                            Text(model.server == nil ? "Connect" : "Save connection")
+                            Label("Sign in with Home Assistant", systemImage: "person.crop.circle")
                             Spacer()
-                            if busy { ProgressView() }
+                            if operation == .signIn { ProgressView() }
                         }
+                    }
+                    .accessibilityIdentifier("sign-in")
+                } footer: {
+                    Text("Enter your password on your Home Assistant server, not in House Panel.")
+                }
+                Section {
+                    DisclosureGroup("Use an access token", isExpanded: $useAccessToken) {
+                        SecureField("Long-lived access token", text: $token)
+                            .keyboardType(.asciiCapable)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("access-token")
+                        Button { run(.accessToken) { try await model.connect(address: address, token: token) } } label: {
+                            HStack {
+                                Text(model.server == nil ? "Connect" : "Save connection")
+                                Spacer()
+                                if operation == .accessToken { ProgressView() }
+                            }
+                        }
+                    }
+                } footer: {
+                    if useAccessToken {
+                        Text(model.hasManualToken
+                             ? "Leave this blank to keep the current token for this URL."
+                             : "Create a long-lived access token under Profile → Security in Home Assistant.")
                     }
                 }
                 if let error = error ?? offlineReason {
@@ -56,30 +75,25 @@ struct ConnectionView: View {
                     Section {
                         Button("Disconnect…", role: .destructive) { confirmDisconnect = true }
                     } footer: {
-                        Text("Disconnecting removes the saved token but keeps this server's dashboard on this device.")
+                        Text("Disconnecting signs you out on this device and keeps this server’s dashboard.")
                     }
                 }
             }
-            .disabled(busy)
+            .disabled(operation != nil)
             .navigationTitle("Connection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }.disabled(busy)
+                    Button("Cancel", role: .cancel) { dismiss() }.disabled(operation != nil)
                 }
             }
             .confirmationDialog("Disconnect from Home Assistant?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) {
-                    do {
-                        try model.disconnect()
-                        dismiss()
-                    } catch {
-                        self.error = error.localizedDescription
-                    }
+                    run(.disconnect, perform: model.disconnect)
                 }
             }
         }
-        .interactiveDismissDisabled(busy)
+        .interactiveDismissDisabled(operation != nil)
         .onAppear { address = model.server?.absoluteString ?? "" }
     }
 
@@ -88,14 +102,27 @@ struct ConnectionView: View {
         return nil
     }
 
-    private func connect() {
-        busy = true
+    private func signIn() async throws {
+        let authorization = try await HomeAssistantAuthorization.prepare(address: address)
+        let callback = try await browser.authenticate(
+            using: authorization.url,
+            callback: .customScheme(HomeAssistantAuthorization.callbackScheme),
+            additionalHeaderFields: [:]
+        )
+        try await model.connect(authorization: authorization, callback: callback)
+    }
+
+    private func run(_ kind: Operation, perform: @escaping () async throws -> Void) {
+        editingAddress = false
+        operation = kind
         error = nil
         Task {
-            defer { busy = false }
+            defer { operation = nil }
             do {
-                try await model.connect(address: address, token: token)
+                try await perform()
                 dismiss()
+            } catch let failure as ASWebAuthenticationSessionError where failure.code == .canceledLogin {
+                // Closing the browser leaves the form intact for another attempt.
             } catch {
                 self.error = error.localizedDescription
             }

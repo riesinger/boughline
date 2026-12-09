@@ -2,6 +2,62 @@ import XCTest
 
 final class HousePanelUITests: XCTestCase {
     @MainActor
+    func testBrowserSignInRejectsWrongStateRefreshesAndRevokes() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        fillServerAddress(app, address: server.address)
+
+        server.mismatchNextCallback()
+        approveBrowserSignIn(app, server: server)
+        assertLabel(app.staticTexts["connection-error"].firstMatch, "didn’t match this request")
+        XCTAssertEqual(server.oauth.exchanges, 0)
+
+        approveBrowserSignIn(app, server: server)
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 8))
+        XCTAssertEqual(server.oauth.exchanges, 1)
+
+        app.terminate()
+        server.expireAccessToken()
+        app.launch()
+        let add = app.buttons.matching(NSPredicate(format: "label == %@", "Add controls or badges")).firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        add.tap()
+        app.buttons["Add controls"].tap()
+        XCTAssertTrue(app.buttons["pick-light.desk"].waitForExistence(timeout: 8))
+        XCTAssertEqual(server.oauth.refreshes, 1)
+        app.buttons["Cancel"].tap()
+        app.buttons["save-dashboard"].tap()
+
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Connection settings"].tap()
+        app.buttons["Disconnect…"].tap()
+        app.buttons["Disconnect"].tap()
+        XCTAssertTrue(app.buttons["Connect to Home Assistant"].waitForExistence(timeout: 6))
+        XCTAssertTrue(server.oauth.revoked)
+    }
+
+    @MainActor
+    private func approveBrowserSignIn(_ app: XCUIApplication, server: FixtureServer) {
+        app.buttons["sign-in"].tap()
+        let browser = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let continueLabel = NSPredicate(format: "label IN %@", ["Continue", "Fortfahren"])
+        let consent = browser.buttons.matching(continueLabel).firstMatch
+        if consent.waitForExistence(timeout: 3) {
+            consent.tap()
+        } else {
+            let systemConsent = springboard.buttons.matching(continueLabel).firstMatch
+            if systemConsent.exists { systemConsent.tap() }
+        }
+        let approve = browser.webViews.buttons["Approve sign-in"].firstMatch
+        XCTAssertTrue(approve.waitForExistence(timeout: 20), "\(server.signInRequests)\n\(browser.debugDescription)")
+        approve.tap()
+    }
+
+    @MainActor
     func testDashboardControlsAndTabsSurviveRelaunch() throws {
         continueAfterFailure = false
         let server = try FixtureServer()
@@ -138,23 +194,31 @@ final class HousePanelUITests: XCTestCase {
 
     @MainActor
     private func fillConnection(_ app: XCUIApplication, address: String, token: String) {
-        app.buttons["Connect to Home Assistant"].tap()
-        let url = app.textFields["server-url"]
-        XCTAssertTrue(url.waitForExistence(timeout: 4))
-        url.tap()
-        url.typeText(address)
+        fillServerAddress(app, address: address)
+        app.buttons["Use an access token"].tap()
         let field = app.secureTextFields["access-token"]
         field.tap()
         field.typeText(token)
     }
 
     @MainActor
+    private func fillServerAddress(_ app: XCUIApplication, address: String) {
+        app.buttons["Connect to Home Assistant"].tap()
+        let url = app.textFields["server-url"]
+        XCTAssertTrue(url.waitForExistence(timeout: 4))
+        url.tap()
+        url.typeText(address)
+    }
+
+    @MainActor
     private func dismissPasswordPrompt(in app: XCUIApplication) {
         let later = app.buttons.matching(NSPredicate(format: "label IN %@", ["Später", "Not Now", "Later"])).firstMatch
-        if later.waitForExistence(timeout: 3) {
-            later.tap()
-            XCTAssertTrue(later.waitForNonExistence(timeout: 4))
+        for _ in 0..<3 {
+            guard later.waitForExistence(timeout: 3) else { return }
+            later.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if later.waitForNonExistence(timeout: 2) { return }
         }
+        XCTFail("The system password save prompt is still covering House Panel")
     }
 
     @MainActor

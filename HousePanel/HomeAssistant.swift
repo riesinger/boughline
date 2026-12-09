@@ -5,6 +5,7 @@ import Security
 struct ServerCredentials: Codable, Equatable, Sendable {
     let url: URL
     let token: String
+    var oauth: OAuthSession? = nil
 }
 
 enum ServerAddress {
@@ -44,7 +45,8 @@ enum ServerAddress {
 }
 
 enum HomeAssistantError: LocalizedError {
-    case invalidAddress, httpsRequired, missingToken, unauthorized, redirect, unexpectedResponse
+    case invalidAddress, httpsRequired, missingToken, invalidAccessToken, unauthorized, redirect, unexpectedResponse
+    case oauthUnsupported, invalidCallback, signInRejected, signInRequired
     case server(Int), keychain(OSStatus)
 
     var errorDescription: String? {
@@ -52,7 +54,11 @@ enum HomeAssistantError: LocalizedError {
         case .invalidAddress: "Enter a Home Assistant URL that starts with http:// or https://. Don't include /api."
         case .httpsRequired: "Use HTTPS for addresses outside your local network."
         case .missingToken: "Enter a long-lived access token from your Home Assistant profile."
-        case .unauthorized: "Home Assistant refused access. Check that the token is valid and has permission."
+        case .invalidAccessToken, .unauthorized: "Home Assistant refused access. Check that the token is valid and has permission."
+        case .oauthUnsupported: "This server doesn’t advertise secure browser sign-in. Update Home Assistant or use a long-lived access token."
+        case .invalidCallback: "Home Assistant’s sign-in response didn’t match this request. Try signing in again."
+        case .signInRejected: "Home Assistant didn’t complete sign-in. Try again, or use a long-lived access token."
+        case .signInRequired: "Your Home Assistant session has ended. Sign in again to control your devices."
         case .redirect: "The server redirected the request. Enter the final Home Assistant URL and try again."
         case .unexpectedResponse: "The server didn't return Home Assistant data. Check the URL."
         case let .server(status): "Home Assistant returned HTTP \(status). Check the server address and try again."
@@ -100,14 +106,6 @@ enum CredentialStore {
 struct HomeAssistantClient: Sendable {
     let credentials: ServerCredentials
 
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 15
-        config.urlCache = nil
-        return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
-    }()
-
     func states() async throws -> [Entity] {
         try await request(path: ["api", "states"])
     }
@@ -129,15 +127,35 @@ struct HomeAssistantClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await Self.session.data(for: request)
+        let (data, status) = try await HomeAssistantHTTP.send(request)
+        try HomeAssistantHTTP.check(status)
+        do { return try JSONDecoder().decode([Entity].self, from: data) }
+        catch { throw HomeAssistantError.unexpectedResponse }
+    }
+}
+
+enum HomeAssistantHTTP {
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 15
+        config.urlCache = nil
+        return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+    }()
+
+    static func send(_ request: URLRequest) async throws -> (Data, Int) {
+        let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw HomeAssistantError.unexpectedResponse }
-        switch response.statusCode {
-        case 200...299:
-            do { return try JSONDecoder().decode([Entity].self, from: data) }
-            catch { throw HomeAssistantError.unexpectedResponse }
+        return (data, response.statusCode)
+    }
+
+    static func check(_ status: Int) throws {
+        switch status {
+        case 200...299: return
         case 300...399: throw HomeAssistantError.redirect
-        case 401, 403: throw HomeAssistantError.unauthorized
-        default: throw HomeAssistantError.server(response.statusCode)
+        case 401: throw HomeAssistantError.invalidAccessToken
+        case 403: throw HomeAssistantError.unauthorized
+        default: throw HomeAssistantError.server(status)
         }
     }
 }
