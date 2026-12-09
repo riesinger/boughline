@@ -101,8 +101,6 @@
     "The minimum is 0% and the maximum is 100%.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Das Minimum entspricht 0 %, das Maximum 100 %." } } } },
     "Waiting for a light command…": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Wartet auf einen laufenden Lichtbefehl …" } } } },
     "Amber": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Bernstein" } } } },
-    "Apply color": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Farbe anwenden" } } } },
-    "Apply temperature": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Farbtemperatur anwenden" } } } },
     "Blue": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Blau" } } } },
     "Coolest": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Am kühlsten" } } } },
     "Green": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Grün" } } } },

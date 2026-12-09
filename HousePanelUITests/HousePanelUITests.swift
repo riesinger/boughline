@@ -382,30 +382,42 @@ final class HousePanelUITests: XCTestCase {
 
         press("accessory-light.desk", in: app)
         XCTAssertTrue(app.sliders["brightness-light.desk"].exists)
-        XCTAssertFalse(app.buttons["apply-light-color"].exists)
+        XCTAssertFalse(app.buttons["light-swatch-blue"].exists)
         XCTAssertFalse(app.sliders["light-temperature"].exists)
         press("close-accessory", in: app)
 
         press("accessory-light.accent", in: app)
         assertLabel(app.staticTexts["detail-state-light.accent"], "Off")
-        press("light-swatch-blue", in: app)
+        XCTAssertFalse(app.buttons["apply-light-color"].exists)
+        XCTAssertFalse(app.buttons["apply-light-temperature"].exists)
         XCTAssertTrue(server.lightColorRequests.isEmpty)
-        attachScreenshot(of: app, named: "Light color controls")
-        press("apply-light-color", in: app)
-        assertLabel(app.staticTexts["detail-state-light.accent"], "On")
-        XCTAssertEqual(server.lightColorRequests, [[45, 125, 255]])
+        func waitForLight(_ predicate: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+            let event = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in predicate() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [event], timeout: 5), .completed, file: file, line: line)
+        }
+        server.holdNextLightColorReply()
+        defer { server.releaseLightColorReply() }
+        press("light-swatch-red", in: app)
+        waitForLight { server.lightColorRequests == [[255, 56, 60]] }
+        press("light-swatch-blue", in: app)
         XCTAssertTrue(app.buttons["light-swatch-blue"].isSelected)
+        XCTAssertEqual(server.lightColorRequests, [[255, 56, 60]], "Color updates must not overtake an in-flight command")
+        server.releaseLightColorReply()
+        waitForLight { server.lightColorRequests == [[255, 56, 60], [45, 125, 255]] }
+        assertLabel(app.staticTexts["detail-state-light.accent"], "On")
+        XCTAssertTrue(app.buttons["light-swatch-blue"].isSelected)
+        attachScreenshot(of: app, named: "Live light settings")
 
         press("light-warmest", in: app)
-        XCTAssertTrue(server.lightTemperatureRequests.isEmpty)
-        press("apply-light-temperature", in: app)
+        waitForLight { server.lightTemperatureRequests == [2200] }
         assertValue(app.sliders["light-temperature"], contains: "2,200")
-        XCTAssertEqual(server.lightTemperatureRequests, [2200])
+        let temperature = app.sliders["light-temperature"]
+        temperature.adjust(toNormalizedSliderPosition: 0.5)
+        waitForLight { server.lightTemperatureRequests.last.map { (3100...4100).contains($0) } == true }
         press("light-coolest", in: app)
-        press("apply-light-temperature", in: app)
-        assertValue(app.sliders["light-temperature"], contains: "5,000")
-        XCTAssertEqual(server.lightTemperatureRequests, [2200, 5000])
-        XCTAssertEqual(server.lightColorRequests, [[45, 125, 255]])
+        waitForLight { server.lightTemperatureRequests.last == 5000 }
+        assertValue(temperature, contains: "5,000")
+        XCTAssertEqual(server.lightColorRequests, [[255, 56, 60], [45, 125, 255]])
     }
 
     @MainActor

@@ -3,9 +3,8 @@ import UIKit
 
 struct LightAppearanceControls: View {
     let entity: Entity
-    let send: (DeviceAction) -> Void
-    @State private var draftColor: LightRGB?
-    @State private var draftTemperature: Int?
+    let appearance: LightEditQueue.Setting?
+    let edit: (LightEditQueue.Setting) -> Void
 
     var body: some View {
         if entity.supportsLightColor { colorControls }
@@ -13,18 +12,22 @@ struct LightAppearanceControls: View {
     }
 
     private var colorControls: some View {
-        let selected = draftColor ?? entity.lightColor
+        let selected: LightRGB? = switch appearance {
+        case let .color(rgb): rgb
+        case .temperature: nil
+        default: entity.lightColor
+        }
         return VStack(alignment: .leading, spacing: 10) {
             ColorPicker("Light color", selection: Binding(
                 get: { selected?.color ?? .white },
-                set: { if let rgb = LightRGB(color: $0) { draftColor = rgb } }
+                set: { if let rgb = LightRGB(color: $0) { edit(.color(rgb)) } }
             ), supportsOpacity: false)
             .accessibilityIdentifier("light-color-picker")
 
             HStack(spacing: 8) {
                 ForEach(Self.swatches) { swatch in
                     Button {
-                        draftColor = swatch.rgb
+                        edit(.color(swatch.rgb))
                     } label: {
                         Circle()
                             .fill(swatch.rgb.color)
@@ -42,21 +45,14 @@ struct LightAppearanceControls: View {
                     .accessibilityIdentifier("light-swatch-\(swatch.id)")
                 }
             }
-            Button("Apply color", systemImage: "paintpalette") {
-                guard let draftColor else { return }
-                send(.lightColor(draftColor))
-                self.draftColor = nil
-            }
-            .buttonStyle(.glass)
-            .disabled(draftColor == nil)
-            .accessibilityIdentifier("apply-light-color")
         }
         .padding(.top, 4)
     }
 
     private func temperatureControls(_ range: ClosedRange<Int>) -> some View {
         let initial = entity.attributes.colorTemperature ?? (range.lowerBound + (range.upperBound - range.lowerBound) / 2)
-        let kelvin = min(range.upperBound, max(range.lowerBound, draftTemperature ?? initial))
+        let temperature = if case let .temperature(edited) = appearance { edited } else { initial }
+        let kelvin = min(range.upperBound, max(range.lowerBound, temperature))
         let reading = Measurement(value: Double(kelvin), unit: UnitTemperature.kelvin)
         let format: Measurement<UnitTemperature>.FormatStyle = .measurement(width: .abbreviated, usage: .asProvided)
         return VStack(alignment: .leading, spacing: 6) {
@@ -68,26 +64,19 @@ struct LightAppearanceControls: View {
             .accessibilityHidden(true)
             Slider(value: Binding(
                 get: { Double(kelvin) },
-                set: { draftTemperature = Int($0.rounded()) }
+                set: { edit(.temperature(Int($0.rounded()))) }
             ), in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
             .accessibilityLabel("White temperature")
             .accessibilityValue(Text(reading, format: format))
             .accessibilityIdentifier("light-temperature")
             HStack {
-                Button("Warmest") { draftTemperature = range.lowerBound }
+                Button("Warmest") { edit(.temperature(range.lowerBound)) }
                     .accessibilityIdentifier("light-warmest")
                 Spacer()
-                Button("Coolest") { draftTemperature = range.upperBound }
+                Button("Coolest") { edit(.temperature(range.upperBound)) }
                     .accessibilityIdentifier("light-coolest")
             }
             .buttonStyle(.glass)
-            Button("Apply temperature", systemImage: "thermometer.medium") {
-                send(.colorTemperature(kelvin))
-                draftTemperature = nil
-            }
-            .buttonStyle(.glass)
-            .disabled(draftTemperature == nil)
-            .accessibilityIdentifier("apply-light-temperature")
         }
         .padding(.top, 4)
     }

@@ -13,6 +13,7 @@ final class HomeModel {
     private(set) var layoutRevision = 0
     private(set) var link: Link = .checking
     private(set) var pending: Set<String> = []
+    private(set) var lightEdits: [Entity.ID: LightEditQueue] = [:]
     private(set) var serviceCatalog: EntityServiceCatalog?
     private(set) var isTurningOffAllLights = false
     private(set) var sessionID = UUID()
@@ -25,6 +26,7 @@ final class HomeModel {
     private var commandRevision = 0
     @ObservationIgnored private var serviceCatalogTask: Task<Void, Error>?
     @ObservationIgnored private var serviceCatalogLoadedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var lightEditTasks: [Entity.ID: Task<Void, Never>] = [:]
 
     init() {
         do {
@@ -44,11 +46,11 @@ final class HomeModel {
     }
 
     var canTurnOffAllLights: Bool {
-        isOnline && !isTurningOffAllLights && !pending.contains { $0.hasPrefix("light.") }
+        isOnline && !isTurningOffAllLights && lightEdits.isEmpty && !pending.contains { $0.hasPrefix("light.") }
     }
 
     func isCommandPending(for id: Entity.ID) -> Bool {
-        pending.contains(id) || (isTurningOffAllLights && id.hasPrefix("light."))
+        pending.contains(id) || lightEdits[id] != nil || (isTurningOffAllLights && id.hasPrefix("light."))
     }
 
     var needsSignIn: Bool { server != nil && credentials == nil }
@@ -97,6 +99,7 @@ final class HomeModel {
         try CredentialStore.remove()
         sessionID = UUID()
         resetServiceCatalog()
+        resetLightEdits()
         credentials = nil
         startupError = nil
         server = nil
@@ -119,6 +122,7 @@ final class HomeModel {
     private func activate(_ credentials: ServerCredentials) {
         sessionID = UUID()
         resetServiceCatalog()
+        resetLightEdits()
         self.credentials = credentials
         tokenRefresh?.cancel()
         tokenRefresh = nil
@@ -189,6 +193,44 @@ final class HomeModel {
     func send(_ action: DeviceAction, to id: Entity.ID) async {
         guard let entity = entities[id], entity.isAvailable else { return }
         await runEntityCommand(for: entity) { try await $0.send(action, to: entity) }
+    }
+
+    func editLight(_ setting: LightEditQueue.Setting, for id: Entity.ID) {
+        guard isOnline, entities[id]?.isAvailable == true,
+              lightEdits[id] != nil || !isCommandPending(for: id) else { return }
+        lightEdits[id, default: LightEditQueue()].enqueue(setting)
+        if lightEditTasks[id] == nil {
+            let session = sessionID
+            lightEditTasks[id] = Task { await flushLightEdits(for: id, session: session) }
+        }
+    }
+
+    private func flushLightEdits(for id: Entity.ID, session: UUID) async {
+        defer {
+            if session == sessionID {
+                lightEdits.removeValue(forKey: id)
+                lightEditTasks.removeValue(forKey: id)
+            }
+        }
+        while !Task.isCancelled, session == sessionID, let edit = lightEdits[id]?.next {
+            if ContinuousClock.now < edit.due {
+                do { try await Task.sleep(until: edit.due, clock: .continuous) } catch { return }
+                continue
+            }
+            guard isOnline, let entity = entities[id], entity.isAvailable else { return }
+            lightEdits[id]?.begin(edit)
+            let sent = await runCommand(named: entity.name, session: session) {
+                try await $0.send(edit.setting.action, to: entity)
+            }
+            guard sent else { return }
+            lightEdits[id]?.finish()
+        }
+    }
+
+    private func resetLightEdits() {
+        for task in lightEditTasks.values { task.cancel() }
+        lightEditTasks.removeAll()
+        lightEdits.removeAll()
     }
 
     func sendService(_ service: String, to id: Entity.ID, values: [String: String] = [:]) async throws -> Bool {

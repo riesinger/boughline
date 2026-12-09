@@ -189,6 +189,7 @@ struct AccessoryDetail: View {
 
     private func detail(_ entity: Entity) -> some View {
         let busy = model.isCommandPending(for: id)
+        let edits = model.lightEdits[id]
         let actions = if entity.kind == .light || entity.kind == .switch {
             [entity.isOn ? DeviceAction.turnOff : .turnOn]
         } else {
@@ -226,6 +227,7 @@ struct AccessoryDetail: View {
                             }
                         }
                     }
+                    .disabled(busy)
                 }
                 if entity.supportsRoomCleaning {
                     NavigationLink {
@@ -237,22 +239,29 @@ struct AccessoryDetail: View {
                     .buttonStyle(.glass)
                     .controlSize(.large)
                     .accessibilityIdentifier("clean-rooms-\(id)")
+                    .disabled(busy)
                 }
                 if entity.kind == .light, let brightness = entity.brightnessPercent {
-                    PercentControl(title: "Brightness", value: brightness, identifier: "brightness-\(id)") {
-                        send($0 == 0 ? .turnOff : .brightness($0))
+                    PercentControl(title: "Brightness", value: edits?.brightnessValue ?? brightness,
+                                   identifier: "brightness-\(id)", updatesContinuously: true) {
+                        model.editLight(.brightness($0), for: id)
                     }
+                    .disabled(busy && edits == nil)
                 }
                 if entity.supportsLightColor || entity.colorTemperatureRange != nil {
-                    LightAppearanceControls(entity: entity, send: send)
+                    LightAppearanceControls(entity: entity, appearance: edits?.appearanceValue) {
+                        model.editLight($0, for: id)
+                    }
+                    .disabled(busy && edits == nil)
                 }
                 if let position = entity.shadePosition {
                     PercentControl(title: "Open position", value: position, identifier: "position-\(id)") {
                         send(.position($0))
                     }
+                    .disabled(busy)
                 }
             }
-            .disabled(!model.isOnline || !entity.isAvailable || busy)
+            .disabled(!model.isOnline || !entity.isAvailable)
             if entity.kind == .vacuum, entity.supportsVacuumFanSpeed || modeEntityID != nil {
                 VacuumModeControls(model: model, vacuum: entity, modeEntityID: modeEntityID)
             }
@@ -315,6 +324,7 @@ private struct PercentControl: View {
     let title: LocalizedStringKey
     let value: Int
     let identifier: String
+    var updatesContinuously = false
     let submit: (Int) -> Void
     @State private var draft: Double?
 
@@ -332,10 +342,11 @@ private struct PercentControl: View {
             Slider(value: Binding(
                 get: { draft ?? Double(value) },
                 set: { newValue in
-                    if draft != nil { draft = newValue }
+                    if !updatesContinuously, draft != nil { draft = newValue }
                     else { commit(newValue) }
                 }
             ), in: 0...100, step: 1) { editing in
+                guard !updatesContinuously else { return }
                 if editing {
                     draft = Double(value)
                 } else if let draft {

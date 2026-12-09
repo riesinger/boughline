@@ -27,6 +27,8 @@ final class FixtureServer: Sendable {
         var roomMapping = ["kitchen": ["segment-11", "segment-12"], "living_room": ["segment-7"], "removed": ["segment-8"]]
         var roomCleaningRequests: [[String]] = []
         var lightColorRequests: [[Int]] = []
+        var holdLightColorReply = false
+        var heldLightColorReply: (() -> Void)?
         var lightTemperatureRequests: [Int] = []
         var allLightsOffRequests = 0
         var failNextAllLightsOff = false
@@ -104,6 +106,14 @@ final class FixtureServer: Sendable {
     func setVacuumRoomMapping(_ mapping: [String: [String]]) { queue.sync { state.roomMapping = mapping } }
     var roomCleaningRequests: [[String]] { queue.sync { state.roomCleaningRequests } }
     var lightColorRequests: [[Int]] { queue.sync { state.lightColorRequests } }
+    func holdNextLightColorReply() { queue.sync { state.holdLightColorReply = true } }
+    func releaseLightColorReply() {
+        queue.sync {
+            let reply = state.heldLightColorReply
+            state.heldLightColorReply = nil
+            reply?()
+        }
+    }
     var lightTemperatureRequests: [Int] { queue.sync { state.lightTemperatureRequests } }
     var allLightsOffRequests: Int { queue.sync { state.allLightsOffRequests } }
     func failNextAllLightsOff() { queue.sync { state.failNextAllLightsOff = true } }
@@ -178,6 +188,7 @@ final class FixtureServer: Sendable {
         }
         let status: String
         var reply: [[String: Any]] = []
+        var holdReply = false
         if !authorized {
             status = "401 Unauthorized"
         } else if !state.online {
@@ -219,6 +230,10 @@ final class FixtureServer: Sendable {
             } else if let entity = perform(action, data: data) {
                 status = "200 OK"
                 reply = [entity]
+                if data["entity_id"] as? String == "light.accent", data["rgb_color"] != nil, state.holdLightColorReply {
+                    state.holdLightColorReply = false
+                    holdReply = true
+                }
             } else {
                 status = "404 Not Found"
             }
@@ -226,7 +241,11 @@ final class FixtureServer: Sendable {
             status = "404 Not Found"
         }
         let payload = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()
-        send(status, body: payload, to: connection)
+        if holdReply {
+            state.heldLightColorReply = { [weak self] in self?.send(status, body: payload, to: connection) }
+        } else {
+            send(status, body: payload, to: connection)
+        }
     }
 
     private struct Reply {
