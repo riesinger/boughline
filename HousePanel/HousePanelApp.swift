@@ -114,7 +114,11 @@ private struct DashboardView: View {
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(.tint)
             } description: {
-                Text(model.startupError ?? "Connect to Home Assistant to put the devices and readings you use most in one place.")
+                if let error = model.startupError {
+                    Text(error)
+                } else {
+                    Text("Connect to Home Assistant to put the devices and readings you use most in one place.")
+                }
             } actions: {
                 Button("Connect to Home Assistant", systemImage: "link") { sheet = .connection }
                     .buttonStyle(.glassProminent)
@@ -255,7 +259,8 @@ private struct DashboardPage: View {
             VStack(alignment: .leading, spacing: 3) {
                 Label(id, systemImage: "questionmark.circle")
                     .font(.subheadline.weight(.semibold))
-                Text(model.isOnline ? "Entity not found" : "Waiting for Home Assistant")
+                let message: LocalizedStringKey = model.isOnline ? "Entity not found" : "Waiting for Home Assistant"
+                Text(message)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

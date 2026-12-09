@@ -68,11 +68,36 @@ struct Entity: Decodable, Identifiable, Sendable {
     }
     var isAvailable: Bool { state != "unavailable" && state != "unknown" }
     var isOn: Bool { state == "on" }
-    var value: String {
-        let label = switch state {
-        case "on", "off", "open", "closed", "opening", "closing", "docked", "idle", "cleaning",
-             "paused", "returning", "error", "unavailable", "unknown": state.capitalized
-        default: state
+    func value(locale: Locale) -> String {
+        let resource: LocalizedStringResource? = switch state {
+        case "on": "On"
+        case "off": "Off"
+        case "open": "Open"
+        case "closed": "Closed"
+        case "opening": "Opening"
+        case "closing": "Closing"
+        case "docked": "Docked"
+        case "idle": "Idle"
+        case "cleaning": "Cleaning"
+        case "paused": "Paused"
+        case "returning": "Returning"
+        case "error": "Error"
+        case "unavailable": "Unavailable"
+        case "unknown": "Unknown"
+        default: nil
+        }
+        let label: String
+        if var resource {
+            resource.locale = locale
+            label = String(localized: resource)
+        } else if (domain == "sensor" || attributes.unit != nil),
+                  state.utf8.count <= 38,
+                  let reading = state.wholeMatch(of: #/-?[0-9]+(?:\.([0-9]+))?/#),
+                  let number = Decimal(string: state, locale: Locale(identifier: "en_US_POSIX")) {
+            label = number.formatted(.number.locale(locale)
+                .precision(.fractionLength(reading.1?.count ?? 0)))
+        } else {
+            label = state
         }
         guard isAvailable, let unit = attributes.unit, !unit.isEmpty else { return label }
         return "\(label)\u{00A0}\(unit)"
@@ -156,7 +181,7 @@ enum DeviceAction: Hashable, Sendable {
         default: nil
         }
     }
-    var title: String {
+    var title: LocalizedStringResource {
         switch self {
         case .turnOn: "Turn on"
         case .turnOff: "Turn off"
@@ -166,7 +191,7 @@ enum DeviceAction: Hashable, Sendable {
         case .stopVacuum, .stopShade: "Stop"
         case .dock: "Dock"
         case .cleanRooms: "Clean rooms"
-        case .open: "Open"
+        case .open: LocalizedStringResource("Open (shade action)", defaultValue: "Open")
         case .close: "Close"
         case .position: "Set position"
         }

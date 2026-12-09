@@ -52,19 +52,19 @@ enum HomeAssistantError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidAddress: "Enter a Home Assistant URL that starts with http:// or https://. Don't include /api."
-        case .httpsRequired: "Use HTTPS for addresses outside your local network."
-        case .missingToken: "Enter a long-lived access token from your Home Assistant profile."
-        case .invalidAccessToken, .unauthorized: "Home Assistant refused access. Check that the token is valid and has permission."
-        case .oauthUnsupported: "This server doesn’t advertise secure browser sign-in. Update Home Assistant or use a long-lived access token."
-        case .invalidCallback: "Home Assistant’s sign-in response didn’t match this request. Try signing in again."
-        case .signInRejected: "Home Assistant didn’t complete sign-in. Try again, or use a long-lived access token."
-        case .signInRequired: "Your Home Assistant session has ended. Sign in again to control your devices."
-        case .redirect: "The server redirected the request. Enter the final Home Assistant URL and try again."
-        case .unexpectedResponse: "The server didn't return Home Assistant data. Check the URL."
-        case .roomLookupFailed: "Home Assistant couldn’t read the vacuum’s room mapping."
-        case let .server(status): "Home Assistant returned HTTP \(status). Check the server address and try again."
-        case let .keychain(status): "Couldn't access the saved connection in Keychain (\(status))."
+        case .invalidAddress: String(localized: "Enter a Home Assistant URL that starts with http:// or https://. Don't include /api.")
+        case .httpsRequired: String(localized: "Use HTTPS for addresses outside your local network.")
+        case .missingToken: String(localized: "Enter a long-lived access token from your Home Assistant profile.")
+        case .invalidAccessToken, .unauthorized: String(localized: "Home Assistant refused access. Check that the token is valid and has permission.")
+        case .oauthUnsupported: String(localized: "This server doesn’t advertise secure browser sign-in. Update Home Assistant or use a long-lived access token.")
+        case .invalidCallback: String(localized: "Home Assistant’s sign-in response didn’t match this request. Try signing in again.")
+        case .signInRejected: String(localized: "Home Assistant didn’t complete sign-in. Try again, or use a long-lived access token.")
+        case .signInRequired: String(localized: "Your Home Assistant session has ended. Sign in again to control your devices.")
+        case .redirect: String(localized: "The server redirected the request. Enter the final Home Assistant URL and try again.")
+        case .unexpectedResponse: String(localized: "The server didn't return Home Assistant data. Check the URL.")
+        case .roomLookupFailed: String(localized: "Home Assistant couldn’t read the vacuum’s room mapping.")
+        case let .server(status): String(localized: "Home Assistant returned HTTP \(status). Check the server address and try again.")
+        case let .keychain(status): String(localized: "Couldn't access the saved connection in Keychain (\(status)).")
         }
     }
 }

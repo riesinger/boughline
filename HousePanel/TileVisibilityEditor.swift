@@ -7,6 +7,7 @@ struct TileVisibilityEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var effect: TileVisibility.Effect?
     @State private var entityID: String
+    @Environment(\.locale) private var locale
     @State private var comparison: TileVisibility.Comparison
     @State private var value: String
 
@@ -66,10 +67,10 @@ struct TileVisibilityEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save visibility", role: .confirm) {
-                        save(effect.map { TileVisibility(effect: $0, entityID: entityID, comparison: comparison, value: trimmedValue) })
+                        save(effect.map { TileVisibility(effect: $0, entityID: entityID, comparison: comparison, value: ruleValue) })
                         dismiss()
                     }
-                    .disabled(effect != nil && (entityID.isEmpty || !comparison.accepts(trimmedValue)))
+                    .disabled(effect != nil && (entityID.isEmpty || !comparison.accepts(ruleValue)))
                     .accessibilityIdentifier("save-visibility")
                 }
             }
@@ -77,10 +78,15 @@ struct TileVisibilityEditor: View {
     }
 
     private var entityName: String {
-        model.entities[entityID]?.name ?? (entityID.isEmpty ? "Choose" : entityID)
+        model.entities[entityID]?.name ?? (entityID.isEmpty ? String(localized: "Choose") : entityID)
     }
 
-    private var trimmedValue: String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var ruleValue: String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard comparison == .greater || comparison == .less, let separator = locale.decimalSeparator,
+              separator != ".", !trimmed.contains(".") else { return trimmed }
+        return trimmed.replacingOccurrences(of: separator, with: ".")
+    }
 }
 
 private struct VisibilityEntityPicker: View {

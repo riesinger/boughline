@@ -19,7 +19,7 @@ struct ConnectionView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Server URL", text: $address, prompt: Text("http://homeassistant.local:8123"))
+                    TextField("Server URL", text: $address, prompt: Text(verbatim: "http://homeassistant.local:8123"))
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
@@ -52,7 +52,7 @@ struct ConnectionView: View {
                             .accessibilityIdentifier("access-token")
                         Button { run(.accessToken) { try await model.connect(address: address, token: token) } } label: {
                             HStack {
-                                Text(model.server == nil ? "Connect" : "Save connection")
+                                Text(model.server == nil ? LocalizedStringKey("Connect") : LocalizedStringKey("Save connection"))
                                 Spacer()
                                 if operation == .accessToken { ProgressView() }
                             }
@@ -60,9 +60,11 @@ struct ConnectionView: View {
                     }
                 } footer: {
                     if useAccessToken {
-                        Text(model.hasManualToken
-                             ? "Leave this blank to keep the current token for this URL."
-                             : "Create a long-lived access token under Profile → Security in Home Assistant.")
+                        if model.hasManualToken {
+                            Text("Leave this blank to keep the current token for this URL.")
+                        } else {
+                            Text("Create a long-lived access token under Profile → Security in Home Assistant.")
+                        }
                     }
                 }
                 if let error = error ?? offlineReason {

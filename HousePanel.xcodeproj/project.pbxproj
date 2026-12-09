@@ -8,7 +8,7 @@
 			attributes = { LastUpgradeCheck = 2720; TargetAttributes = { A10000000000000000000003 = { TestTargetID = A10000000000000000000002; }; }; };
 			buildConfigurationList = A10000000000000000000020;
 			developmentRegion = en;
-			knownRegions = (en, Base);
+			knownRegions = (en, de, Base);
 			mainGroup = A10000000000000000000004;
 			productRefGroup = A10000000000000000000007;
 			preferredProjectObjectVersion = 77;

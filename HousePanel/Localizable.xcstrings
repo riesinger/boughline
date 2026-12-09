@@ -1,0 +1,1423 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@"
+          }
+        }
+      }
+    },
+    "%lld sections": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Abschnitt"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Abschnitte"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld section"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld sections"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Accessories": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zubehör"
+          }
+        }
+      }
+    },
+    "Add badges": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzinfos hinzufügen"
+          }
+        }
+      }
+    },
+    "Add controls": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steuerungen hinzufügen"
+          }
+        }
+      }
+    },
+    "Add link": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link hinzufügen"
+          }
+        }
+      }
+    },
+    "Add section": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abschnitt hinzufügen"
+          }
+        }
+      }
+    },
+    "Add sections or tiles": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abschnitte oder Kacheln hinzufügen"
+          }
+        }
+      }
+    },
+    "Add sections to organize your devices, readings, and links.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organisiere deine Geräte, Messwerte und Links in Abschnitten."
+          }
+        }
+      }
+    },
+    "Add selected": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswahl hinzufügen"
+          }
+        }
+      }
+    },
+    "Add tab": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab hinzufügen"
+          }
+        }
+      }
+    },
+    "Always": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immer"
+          }
+        }
+      }
+    },
+    "Badges": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzinfos"
+          }
+        }
+      }
+    },
+    "Bottom tabs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tableiste"
+          }
+        }
+      }
+    },
+    "Brightness": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helligkeit"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbrechen"
+          }
+        }
+      }
+    },
+    "Choose": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswählen"
+          }
+        }
+      }
+    },
+    "Choose entity": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entität auswählen"
+          }
+        }
+      }
+    },
+    "Choose the Home Assistant entity whose state controls this tile.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle die Home Assistant-Entität, deren Zustand die Sichtbarkeit dieser Kachel bestimmt."
+          }
+        }
+      }
+    },
+    "Clean rooms": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Räume reinigen"
+          }
+        }
+      }
+    },
+    "Cleaning": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinigt"
+          }
+        }
+      }
+    },
+    "Cleaning order %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinigungsposition %lld"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        }
+      }
+    },
+    "Closed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geschlossen"
+          }
+        }
+      }
+    },
+    "Closing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließt sich"
+          }
+        }
+      }
+    },
+    "Command failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Befehl fehlgeschlagen"
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden"
+          }
+        }
+      }
+    },
+    "Connect to Home Assistant": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Home Assistant verbinden"
+          }
+        }
+      }
+    },
+    "Connect to Home Assistant to put the devices and readings you use most in one place.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dich mit Home Assistant, um deine wichtigsten Geräte und Messwerte an einem Ort zu sehen."
+          }
+        }
+      }
+    },
+    "Connection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung"
+          }
+        }
+      }
+    },
+    "Connection settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindungseinstellungen"
+          }
+        }
+      }
+    },
+    "Couldn't access the saved connection in Keychain (%d).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf die gespeicherte Verbindung im Schlüsselbund konnte nicht zugegriffen werden (%d)."
+          }
+        }
+      }
+    },
+    "Couldn’t load rooms": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Räume konnten nicht geladen werden"
+          }
+        }
+      }
+    },
+    "Create a long-lived access token under Profile → Security in Home Assistant.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erstelle in Home Assistant unter „Profil → Sicherheit“ ein langlebiges Zugriffstoken."
+          }
+        }
+      }
+    },
+    "Current state: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktueller Zustand: %@"
+          }
+        }
+      }
+    },
+    "Dashboard options": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dashboard-Optionen"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung trennen"
+          }
+        }
+      }
+    },
+    "Disconnect from Home Assistant?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung zu Home Assistant trennen?"
+          }
+        }
+      }
+    },
+    "Disconnecting signs you out on this device and keeps this server’s dashboard.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du die Verbindung trennst, wirst du auf diesem Gerät abgemeldet. Das Dashboard dieses Servers bleibt erhalten."
+          }
+        }
+      }
+    },
+    "Disconnect…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung trennen …"
+          }
+        }
+      }
+    },
+    "Dock": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zur Ladestation"
+          }
+        }
+      }
+    },
+    "Docked": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An der Ladestation"
+          }
+        }
+      }
+    },
+    "Each section has its own heading, badges, accessory controls, and links.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeder Abschnitt hat eine eigene Überschrift und kann Messwerte, Gerätesteuerungen und Links enthalten."
+          }
+        }
+      }
+    },
+    "Edit dashboard": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dashboard bearbeiten"
+          }
+        }
+      }
+    },
+    "Edit section": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abschnitt bearbeiten"
+          }
+        }
+      }
+    },
+    "Edit tab": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab bearbeiten"
+          }
+        }
+      }
+    },
+    "Enter a Home Assistant URL that starts with http:// or https://. Don't include /api.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib eine Home Assistant-URL ein, die mit http:// oder https:// beginnt. Lass /api weg."
+          }
+        }
+      }
+    },
+    "Enter a long-lived access token from your Home Assistant profile.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib ein langlebiges Zugriffstoken aus deinem Home Assistant-Profil ein."
+          }
+        }
+      }
+    },
+    "Enter your password on your Home Assistant server, not in House Panel.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib dein Passwort auf deinem Home Assistant-Server ein, nicht in House Panel."
+          }
+        }
+      }
+    },
+    "Entities already in this section won't appear here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entitäten, die bereits in diesem Abschnitt enthalten sind, werden hier nicht angezeigt."
+          }
+        }
+      }
+    },
+    "Entity": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entität"
+          }
+        }
+      }
+    },
+    "Entity not found": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entität nicht gefunden"
+          }
+        }
+      }
+    },
+    "Error": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehler"
+          }
+        }
+      }
+    },
+    "Heading": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überschrift"
+          }
+        }
+      }
+    },
+    "Hide when": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausblenden wenn"
+          }
+        }
+      }
+    },
+    "Home": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhause"
+          }
+        }
+      }
+    },
+    "Home Assistant URL": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Assistant-URL"
+          }
+        }
+      }
+    },
+    "Home Assistant couldn’t read the vacuum’s room mapping.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Assistant konnte die Raumzuordnung des Saugroboters nicht lesen."
+          }
+        }
+      }
+    },
+    "Home Assistant didn’t complete sign-in. Try again, or use a long-lived access token.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Assistant hat die Anmeldung nicht abgeschlossen. Versuche es erneut oder verwende ein langlebiges Zugriffstoken."
+          }
+        }
+      }
+    },
+    "Home Assistant refused access. Check that the token is valid and has permission.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Assistant hat den Zugriff verweigert. Prüfe, ob das Token gültig ist und die nötigen Berechtigungen hat."
+          }
+        }
+      }
+    },
+    "Home Assistant returned HTTP %lld. Check the server address and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Assistant hat HTTP %lld zurückgegeben. Prüfe die Serveradresse und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Home Assistant’s sign-in response didn’t match this request. Try signing in again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anmeldeantwort von Home Assistant passte nicht zu dieser Anfrage. Versuche erneut, dich anzumelden."
+          }
+        }
+      }
+    },
+    "Idle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Bereitschaft"
+          }
+        }
+      }
+    },
+    "Is": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist"
+          }
+        }
+      }
+    },
+    "Is above": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist größer als"
+          }
+        }
+      }
+    },
+    "Is below": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist kleiner als"
+          }
+        }
+      }
+    },
+    "Is not": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist nicht"
+          }
+        }
+      }
+    },
+    "Leave this blank to keep the current token for this URL.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lass dieses Feld leer, um das aktuelle Zugriffstoken für diese URL beizubehalten."
+          }
+        }
+      }
+    },
+    "Link to": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlinken mit"
+          }
+        }
+      }
+    },
+    "Loading rooms…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Räume werden geladen …"
+          }
+        }
+      }
+    },
+    "Long-lived access token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langlebiges Zugriffstoken"
+          }
+        }
+      }
+    },
+    "Make this tab yours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestalte deinen Tab"
+          }
+        }
+      }
+    },
+    "Map rooms to this vacuum in Home Assistant before cleaning them here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordne diesem Saugroboter in Home Assistant Räume zu, bevor du sie hier reinigst."
+          }
+        }
+      }
+    },
+    "More symbols": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Symbole"
+          }
+        }
+      }
+    },
+    "New section": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Abschnitt"
+          }
+        }
+      }
+    },
+    "New tab": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Tab"
+          }
+        }
+      }
+    },
+    "No entities available": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Entitäten verfügbar"
+          }
+        }
+      }
+    },
+    "No entities to add": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine weiteren Entitäten verfügbar"
+          }
+        }
+      }
+    },
+    "No mapped rooms": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Räume zugeordnet"
+          }
+        }
+      }
+    },
+    "No tiles yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Kacheln"
+          }
+        }
+      }
+    },
+    "Off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus"
+          }
+        }
+      }
+    },
+    "On": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein"
+          }
+        }
+      }
+    },
+    "Open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offen"
+          }
+        }
+      }
+    },
+    "Open %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ öffnen"
+          }
+        }
+      }
+    },
+    "Open %@ tab": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab „%@“ öffnen"
+          }
+        }
+      }
+    },
+    "Open (shade action)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      },
+      "comment": "Button action for opening a window covering, not the current state."
+    },
+    "Open position": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnungsposition"
+          }
+        }
+      }
+    },
+    "Opening": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet sich"
+          }
+        }
+      }
+    },
+    "Opens accessory controls": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet die Gerätesteuerung"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausieren"
+          }
+        }
+      }
+    },
+    "Paused": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausiert"
+          }
+        }
+      }
+    },
+    "Preview": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschau"
+          }
+        }
+      }
+    },
+    "Readings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messwerte"
+          }
+        }
+      }
+    },
+    "Retry": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut versuchen"
+          }
+        }
+      }
+    },
+    "Returning": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kehrt zur Ladestation zurück"
+          }
+        }
+      }
+    },
+    "Save connection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung speichern"
+          }
+        }
+      }
+    },
+    "Save dashboard": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dashboard sichern"
+          }
+        }
+      }
+    },
+    "Save visibility": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichern"
+          }
+        }
+      }
+    },
+    "Search entities": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entitäten suchen"
+          }
+        }
+      }
+    },
+    "Search symbols": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbole suchen"
+          }
+        }
+      }
+    },
+    "Section heading": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abschnittsüberschrift"
+          }
+        }
+      }
+    },
+    "Sections": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abschnitte"
+          }
+        }
+      }
+    },
+    "Server URL": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server-URL"
+          }
+        }
+      }
+    },
+    "Set brightness": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helligkeit einstellen"
+          }
+        }
+      }
+    },
+    "Set position": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position einstellen"
+          }
+        }
+      }
+    },
+    "Show when": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anzeigen wenn"
+          }
+        }
+      }
+    },
+    "Sign in with Home Assistant": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Home Assistant anmelden"
+          }
+        }
+      }
+    },
+    "Signed out on this device. To revoke the session on Home Assistant, remove it in your profile’s Security settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist auf diesem Gerät abgemeldet. Um die Sitzung auch in Home Assistant zu beenden, entferne sie in deinem Profil unter „Sicherheit“."
+          }
+        }
+      }
+    },
+    "Start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starten"
+          }
+        }
+      }
+    },
+    "Start cleaning": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinigung starten"
+          }
+        }
+      }
+    },
+    "State": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zustand"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stoppen"
+          }
+        }
+      }
+    },
+    "Suggested for home": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschläge fürs Zuhause"
+          }
+        }
+      }
+    },
+    "Tab": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab"
+          }
+        }
+      }
+    },
+    "Tab icon": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab-Symbol"
+          }
+        }
+      }
+    },
+    "Tab name": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabname"
+          }
+        }
+      }
+    },
+    "Tap Edit to reorder or remove tabs. Removing a tab also removes links to it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf „Bearbeiten“, um Tabs neu anzuordnen oder zu löschen. Beim Löschen eines Tabs werden auch alle Links zu ihm entfernt."
+          }
+        }
+      }
+    },
+    "Tap rooms in the order you want to clean them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe die Räume in der gewünschten Reinigungsreihenfolge an."
+          }
+        }
+      }
+    },
+    "The server didn't return Home Assistant data. Check the URL.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat keine Home Assistant-Daten zurückgegeben. Prüfe die URL."
+          }
+        }
+      }
+    },
+    "The server redirected the request. Enter the final Home Assistant URL and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat die Anfrage umgeleitet. Gib die Ziel-URL von Home Assistant ein und versuche es erneut."
+          }
+        }
+      }
+    },
+    "This server doesn’t advertise secure browser sign-in. Update Home Assistant or use a long-lived access token.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Server meldet keine Unterstützung für die sichere Anmeldung im Browser. Aktualisiere Home Assistant oder verwende ein langlebiges Zugriffstoken."
+          }
+        }
+      }
+    },
+    "Tile visibility": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichtbarkeit der Kachel"
+          }
+        }
+      }
+    },
+    "Tiles": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kacheln"
+          }
+        }
+      }
+    },
+    "Turn off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausschalten"
+          }
+        }
+      }
+    },
+    "Turn off %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ausschalten"
+          }
+        }
+      }
+    },
+    "Turn on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einschalten"
+          }
+        }
+      }
+    },
+    "Turn on %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ einschalten"
+          }
+        }
+      }
+    },
+    "Unavailable": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht verfügbar"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbekannt"
+          }
+        }
+      }
+    },
+    "Use HTTPS for addresses outside your local network.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende HTTPS für Adressen außerhalb deines lokalen Netzwerks."
+          }
+        }
+      }
+    },
+    "Use HTTPS whenever possible. On local HTTP, sign-in credentials and tokens travel unencrypted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende nach Möglichkeit HTTPS. Bei lokalem HTTP werden Anmeldedaten und Tokens unverschlüsselt übertragen."
+          }
+        }
+      }
+    },
+    "Use an access token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugriffstoken verwenden"
+          }
+        }
+      }
+    },
+    "Use symbol": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbol verwenden"
+          }
+        }
+      }
+    },
+    "Value": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wert"
+          }
+        }
+      }
+    },
+    "Visibility": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichtbarkeit"
+          }
+        }
+      }
+    },
+    "Visibility for %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichtbarkeit für %@"
+          }
+        }
+      }
+    },
+    "Waiting for Home Assistant": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf Home Assistant"
+          }
+        }
+      }
+    },
+    "Your Home Assistant session has ended. Sign in again to control your devices.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Home Assistant-Sitzung ist abgelaufen. Melde dich erneut an, um deine Geräte zu steuern."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

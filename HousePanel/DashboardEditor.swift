@@ -70,7 +70,7 @@ struct DashboardEditor: View {
                 TabEditor(tab: $draft.tabs[index]) {
                     draft.removeDanglingLinks()
                 } addSection: {
-                    let section = DashboardSection(name: "New section")
+                    let section = DashboardSection(defaultName: .newSection)
                     draft.tabs[index].sections.append(section)
                     path.append(.section(id, section.id))
                 }
@@ -109,7 +109,7 @@ struct DashboardEditor: View {
     private func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func addTab() {
-        let tab = DashboardTab(name: "New tab")
+        let tab = DashboardTab(defaultName: .newTab)
         draft.tabs.append(tab)
         draft.selection = tab.id
         path.append(.tab(tab.id))
@@ -156,7 +156,7 @@ private struct TabEditor: View {
     }
 }
 
-private enum TileLane: String {
+private enum TileLane: Hashable {
     case controls, badges
 }
 
@@ -240,7 +240,7 @@ private struct SectionEditor: View {
 
     private func visibilityRow(_ name: String, symbol: String, target: TileVisibilityTarget) -> some View {
         let effect = section.visibility?[target]?.effect
-        let summary = effect == .showWhen ? "Show when" : effect == .hideWhen ? "Hide when" : "Always"
+        let summary: LocalizedStringKey = effect == .showWhen ? "Show when" : effect == .hideWhen ? "Hide when" : "Always"
         return Button {
             picker = .visibility(target, title: name)
         } label: {
@@ -272,9 +272,9 @@ private struct LinkDestinationPicker: View {
             List {
                 ForEach(tabs) { tab in
                     Section(tab.name) {
-                        destination("Open \(tab.name) tab", symbol: tab.icon, target: DashboardDestination(tabID: tab.id))
+                        destination(Text("Open \(tab.name) tab"), symbol: tab.icon, target: DashboardDestination(tabID: tab.id))
                         ForEach(tab.sections.filter { $0.id != source }) { section in
-                            destination(section.name, symbol: "rectangle.grid.1x2",
+                            destination(Text(section.name), symbol: "rectangle.grid.1x2",
                                         target: DashboardDestination(tabID: tab.id, sectionID: section.id))
                         }
                     }
@@ -288,10 +288,12 @@ private struct LinkDestinationPicker: View {
         }
     }
 
-    private func destination(_ title: String, symbol: String, target: DashboardDestination) -> some View {
-        Button(title, systemImage: symbol) {
+    private func destination(_ title: Text, symbol: String, target: DashboardDestination) -> some View {
+        Button {
             select(target)
             dismiss()
+        } label: {
+            Label { title } icon: { Image(systemName: symbol) }
         }
         .disabled(existing.contains(.link(target)))
     }
@@ -303,6 +305,7 @@ private struct EntityPicker: View {
     let excluded: Set<Entity.ID>
     let add: ([Entity.ID]) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var query = ""
     @State private var selection: [Entity.ID] = []
 
@@ -332,7 +335,7 @@ private struct EntityPicker: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entity.name).foregroundStyle(.primary)
-                            Text(lane == .badges ? entity.value + " · " + entity.id : entity.id)
+                            Text(lane == .badges ? entity.value(locale: locale) + " · " + entity.id : entity.id)
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -350,14 +353,14 @@ private struct EntityPicker: View {
                 if results.isEmpty {
                     if query.isEmpty {
                         ContentUnavailableView("No entities to add", systemImage: "rectangle.dashed",
-                                               description: Text("Entities already on this tab won't appear here."))
+                                               description: Text("Entities already in this section won't appear here."))
                     } else {
                         ContentUnavailableView.search(text: query)
                     }
                 }
             }
             .searchable(text: $query, prompt: "Search entities")
-            .navigationTitle("Add \(lane.rawValue)")
+            .navigationTitle(lane == .badges ? "Add badges" : "Add controls")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -255,6 +255,69 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
+    func testGermanDashboardAndEnglishRelaunch() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        press("Mit Home Assistant verbinden", in: app)
+        XCTAssertTrue(app.buttons["Mit Home Assistant anmelden"].waitForExistence(timeout: 4))
+        let address = app.textFields["server-url"]
+        address.tap()
+        address.typeText(server.address)
+        press("Zugriffstoken verwenden", in: app)
+        let token = app.secureTextFields["access-token"]
+        token.tap()
+        token.typeText(FixtureServer.token)
+        app.buttons["Verbinden"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Zuhause"].waitForExistence(timeout: 4))
+        dismissPasswordPrompt(in: app)
+        press("Dashboard-Optionen", in: app)
+        press("Dashboard bearbeiten", in: app)
+        XCTAssertTrue(app.staticTexts["1 Abschnitt"].exists)
+        press("Tab hinzufügen", in: app)
+        let name = app.textFields["tab-name"]
+        XCTAssertEqual(name.value as? String, "Neuer Tab")
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Neuer Tab".count) + "Studio")
+        press("edit-section-Zubehör", in: app)
+        press("Steuerungen hinzufügen", in: app)
+        press("pick-light.desk", in: app)
+        press("pick-vacuum.rover", in: app)
+        press("add-selected", in: app)
+        press("Kurzinfos hinzufügen", in: app)
+        press("pick-sensor.room_temperature", in: app)
+        press("add-selected", in: app)
+        press("save-dashboard", in: app)
+
+        let badge = app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch
+        let lamp = app.buttons["accessory-light.desk"]
+        assertLabel(badge, "21,5")
+        assertLabel(lamp, "Desk lamp")
+        assertValue(lamp, contains: "Aus")
+        attachScreenshot(of: app, named: "German dashboard")
+        press("accessory-vacuum.rover", in: app)
+        press("clean-rooms-vacuum.rover", in: app)
+        XCTAssertTrue(app.buttons["vacuum-room-kitchen"].waitForExistence(timeout: 4))
+        assertLabel(app.buttons["vacuum-room-kitchen"], "Kitchen")
+        assertLabel(app.buttons["start-room-cleaning-vacuum.rover"], "Reinigung starten")
+
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.tabBars.buttons["Studio"].isSelected)
+        XCTAssertTrue(app.staticTexts["Accessories"].exists)
+        assertLabel(badge, "21.5")
+        assertValue(lamp, contains: "Off")
+    }
+
+    @MainActor
     private func attachScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name
@@ -287,6 +350,7 @@ final class HousePanelUITests: XCTestCase {
 
     @MainActor
     private func launchWithoutConnection(_ app: XCUIApplication) {
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let options = app.buttons["Dashboard options"]
         if options.exists {

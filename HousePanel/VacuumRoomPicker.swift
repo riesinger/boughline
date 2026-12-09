@@ -96,7 +96,7 @@ struct VacuumRoomPicker: View {
                 Text(room.name)
                 Spacer()
                 if let order {
-                    Text("\(order + 1)")
+                    Text(order + 1, format: .number)
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.tint)
                         .padding(6)
@@ -112,7 +112,7 @@ struct VacuumRoomPicker: View {
         }
         .buttonStyle(.glass)
         .accessibilityAddTraits(order == nil ? [] : .isSelected)
-        .accessibilityValue(order.map { "Cleaning order \($0 + 1)" } ?? "")
+        .accessibilityValue(order.map { Text("Cleaning order \($0 + 1)") } ?? Text(verbatim: ""))
         .accessibilityIdentifier("vacuum-room-\(room.id)")
     }
 

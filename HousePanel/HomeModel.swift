@@ -90,7 +90,7 @@ final class HomeModel {
             do { try await HomeAssistantAuthorization.revoke(server: previous.url, session: oauth) }
             catch {
                 if sessionID == session {
-                    startupError = "Signed out on this device. To revoke the session on Home Assistant, remove it in your profile’s Security settings."
+                    startupError = String(localized: "Signed out on this device. To revoke the session on Home Assistant, remove it in your profile’s Security settings.")
                 }
             }
         }
@@ -154,7 +154,7 @@ final class HomeModel {
         } catch {
             guard session == sessionID else { return }
             if needsSignIn { return }
-            commandError = "\(entity.name): \(error.localizedDescription)"
+            commandError = String(localized: "\(entity.name): \(error.localizedDescription)")
             await refresh()
         }
     }

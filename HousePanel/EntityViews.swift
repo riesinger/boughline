@@ -3,6 +3,7 @@ import SwiftUI
 struct EntityBadge: View {
     let entity: Entity?
     let id: String
+    @Environment(\.locale) private var locale
 
     var body: some View {
         HStack(spacing: 8) {
@@ -14,7 +15,7 @@ struct EntityBadge: View {
                 Text(entity?.name ?? id)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(entity?.value ?? "—")
+                Text(entity?.value(locale: locale) ?? "—")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
@@ -35,13 +36,16 @@ struct AccessoryTile: View {
     let busy: Bool
     let showDetail: () -> Void
     let send: (DeviceAction) -> Void
+    @Environment(\.locale) private var locale
 
     private var hasPower: Bool { entity.kind == .switch || entity.kind == .light }
     private var canSend: Bool { online && entity.isAvailable && !busy }
     private var isActive: Bool { online && entity.isAvailable && entity.isOn }
     private var state: String {
-        guard entity.isOn, entity.kind == .light, let brightness = entity.brightnessPercent else { return entity.value }
-        return "\(entity.value) · \(brightness)%"
+        let value = entity.value(locale: locale)
+        guard entity.isOn, entity.kind == .light, let brightness = entity.brightnessPercent else { return value }
+        let percent = (Double(brightness) / 100).formatted(.percent.locale(locale).precision(.fractionLength(0)))
+        return "\(value) · \(percent)"
     }
 
     var body: some View {
@@ -54,7 +58,7 @@ struct AccessoryTile: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(action.title) \(entity.name)")
+                    .accessibilityLabel(entity.isOn ? Text("Turn off \(entity.name)") : Text("Turn on \(entity.name)"))
                     .accessibilityIdentifier("power-\(entity.id)")
                     .disabled(!canSend)
                     openButton { nameAndState }
@@ -132,6 +136,7 @@ struct AccessoryDetail: View {
     let model: HomeModel
     let id: Entity.ID
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let entity = model.entities[id]
@@ -167,7 +172,7 @@ struct AccessoryDetail: View {
         return VStack(spacing: 18) {
             VStack(spacing: 8) {
                 AccessoryIcon(symbol: entity.kind.symbol, active: entity.isOn && model.isOnline, busy: busy)
-                Text(entity.value)
+                Text(entity.value(locale: locale))
                     .font(.title3.weight(.semibold))
                     .accessibilityIdentifier("detail-state-\(id)")
             }
@@ -177,8 +182,12 @@ struct AccessoryDetail: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 106), spacing: 8)], spacing: 8) {
                             ForEach(actions, id: \.self) { action in
                                 Button { send(action) } label: {
-                                    Label(action.title, systemImage: action.symbol)
-                                        .frame(maxWidth: .infinity)
+                                    Label {
+                                        Text(action.title)
+                                    } icon: {
+                                        Image(systemName: action.symbol)
+                                    }
+                                    .frame(maxWidth: .infinity)
                                 }
                                 .buttonStyle(.glass)
                                 .controlSize(.large)
@@ -223,7 +232,7 @@ struct AccessoryDetail: View {
 }
 
 private struct PercentControl: View {
-    let title: String
+    let title: LocalizedStringKey
     let value: Int
     let identifier: String
     let submit: (Int) -> Void
@@ -234,7 +243,7 @@ private struct PercentControl: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text("\(Int((draft ?? Double(value)).rounded()))%")
+                Text((draft ?? Double(value)).rounded() / 100, format: .percent.precision(.fractionLength(0)))
                     .monospacedDigit()
             }
             .font(.caption.weight(.semibold))

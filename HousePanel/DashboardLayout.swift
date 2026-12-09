@@ -1,7 +1,7 @@
 import Foundation
 
 struct Dashboard: Codable {
-    var tabs: [DashboardTab] = [DashboardTab(name: "Home", icon: "house")]
+    var tabs: [DashboardTab] = [DashboardTab(defaultName: .home, icon: "house")]
     var selection: DashboardTab.ID?
 
     var selectedTab: DashboardTab? { tabs.first { $0.id == selection } ?? tabs.first }
@@ -24,26 +24,49 @@ struct Dashboard: Codable {
     }
 }
 
+enum DashboardDefaultName: String, Codable {
+    case home, accessories, newTab, newSection
+
+    var title: String {
+        switch self {
+        case .home: String(localized: "Home")
+        case .accessories: String(localized: "Accessories")
+        case .newTab: String(localized: "New tab")
+        case .newSection: String(localized: "New section")
+        }
+    }
+}
+
 struct DashboardTab: Codable, Identifiable {
     let id: UUID
-    var name: String
+    private var customName: String?
+    private let defaultName: DashboardDefaultName
     var icon: String
     var sections: [DashboardSection]
 
-    init(name: String, icon: String = "square.grid.2x2") {
-        id = UUID()
-        self.name = name
-        self.icon = icon
-        sections = [DashboardSection(name: "Accessories")]
+    var name: String {
+        get { customName ?? defaultName.title }
+        set { if newValue != name { customName = newValue } }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, icon, sections }
+    init(defaultName: DashboardDefaultName, icon: String = "square.grid.2x2") {
+        id = UUID()
+        self.defaultName = defaultName
+        self.icon = icon
+        sections = [DashboardSection()]
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, defaultName, icon, sections
+        case customName = "name"
+    }
     private enum LegacyKeys: String, CodingKey { case badges, controls }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
-        name = try values.decode(String.self, forKey: .name)
+        customName = try values.decodeIfPresent(String.self, forKey: .customName)
+        defaultName = try values.decodeIfPresent(DashboardDefaultName.self, forKey: .defaultName) ?? .newTab
         let symbol = try values.decode(String.self, forKey: .icon)
         if let sections = try values.decodeIfPresent([DashboardSection].self, forKey: .sections) {
             icon = symbol
@@ -53,7 +76,7 @@ struct DashboardTab: Codable, Identifiable {
             let badges = try legacy.decode([String].self, forKey: .badges)
             let controls = try legacy.decode([String].self, forKey: .controls)
             icon = Self.legacyIcons[symbol] ?? symbol
-            sections = [DashboardSection(name: "Accessories", badges: badges, tiles: controls.map(DashboardTile.entity))]
+            sections = [DashboardSection(badges: badges, tiles: controls.map(DashboardTile.entity))]
         }
     }
 
@@ -66,10 +89,21 @@ struct DashboardTab: Codable, Identifiable {
 
 struct DashboardSection: Codable, Identifiable {
     var id = UUID()
-    var name: String
+    var customName: String?
+    var defaultName: DashboardDefaultName?
     var badges: [String] = []
     var tiles: [DashboardTile] = []
     var visibility: [TileVisibilityTarget: TileVisibility]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, defaultName, badges, tiles, visibility
+        case customName = "name"
+    }
+
+    var name: String {
+        get { customName ?? (defaultName ?? .accessories).title }
+        set { if newValue != name { customName = newValue } }
+    }
 
     var isEmpty: Bool { badges.isEmpty && tiles.isEmpty }
     var entityIDs: Set<String> {
@@ -101,10 +135,10 @@ struct TileVisibility: Codable {
 
         var title: String {
             switch self {
-            case .equals: "Is"
-            case .differs: "Is not"
-            case .greater: "Is above"
-            case .less: "Is below"
+            case .equals: String(localized: "Is")
+            case .differs: String(localized: "Is not")
+            case .greater: String(localized: "Is above")
+            case .less: String(localized: "Is below")
             }
         }
 
@@ -147,6 +181,6 @@ struct DashboardDestination: Codable, Hashable {
             guard let section = tab.sections.first(where: { $0.id == sectionID }) else { return nil }
             return (section.name, tab.name, "rectangle.grid.1x2")
         }
-        return (tab.name, "Tab", tab.icon)
+        return (tab.name, String(localized: "Tab"), tab.icon)
     }
 }
