@@ -49,7 +49,6 @@ struct ConnectionView: View {
                 if let error {
                     Section {
                         Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(Panel.amber)
                             .accessibilityIdentifier("connection-error")
                     }
                 }

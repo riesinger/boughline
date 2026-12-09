@@ -13,8 +13,8 @@ final class HousePanelUITests: XCTestCase {
         assertLabel(app.staticTexts["connection-status"], "Connected")
         dismissPasswordPrompt(in: app)
 
-        let editDashboard = app.buttons["Edit dashboard"]
-        editDashboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Edit dashboard"].tap()
         let addTab = app.buttons["Add tab"]
         XCTAssertTrue(addTab.waitForExistence(timeout: 4))
         addTab.tap()
@@ -40,37 +40,52 @@ final class HousePanelUITests: XCTestCase {
         app.buttons["add-selected"].tap()
         app.buttons["save-dashboard"].tap()
 
-        XCTAssertTrue(app.buttons["tab-Studio"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.tabBars.buttons["Studio"].waitForExistence(timeout: 4))
         assertLabel(app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch, "21.5")
         press("power-light.desk", in: app)
-        assertLabel(app.staticTexts["state-light.desk"], "On")
+        assertValue(app.buttons["accessory-light.desk"], contains: "On")
+        press("accessory-light.desk", in: app)
         adjust("brightness-light.desk", to: 0.75, in: app)
+        press("close-accessory", in: app)
+
         press("power-switch.fan", in: app)
-        assertLabel(app.staticTexts["state-switch.fan"], "On")
+        assertValue(app.buttons["accessory-switch.fan"], contains: "On")
+        press("accessory-vacuum.rover", in: app)
         press("start-vacuum.rover", in: app)
-        assertLabel(app.staticTexts["state-vacuum.rover"], "Cleaning")
+        assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Cleaning")
         press("pause-vacuum.rover", in: app)
-        assertLabel(app.staticTexts["state-vacuum.rover"], "Paused")
+        assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Paused")
         press("return_to_base-vacuum.rover", in: app)
-        assertLabel(app.staticTexts["state-vacuum.rover"], "Returning")
+        assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Returning")
         XCTAssertFalse(app.buttons["stop-vacuum.rover"].exists)
+        press("close-accessory", in: app)
+
+        press("accessory-cover.roller", in: app)
         press("open_cover-cover.roller", in: app)
-        assertLabel(app.staticTexts["state-cover.roller"], "Open")
+        assertLabel(app.staticTexts["detail-state-cover.roller"], "Open")
         adjust("position-cover.roller", to: 0.25, in: app)
+        attachScreenshot(of: app, named: "Shade controls")
+        press("close-accessory", in: app)
+
         let unavailable = app.buttons["power-switch.unavailable"]
-        reveal(app.staticTexts["state-switch.unavailable"], in: app, above: tabRailTop(in: app))
+        XCTAssertTrue(unavailable.exists)
         XCTAssertFalse(unavailable.isEnabled)
 
-        app.buttons["tab-Home"].tap()
+        app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.staticTexts["Make this tab yours"].exists)
-        app.buttons["tab-Studio"].tap()
+        app.tabBars.buttons["Studio"].tap()
         app.terminate()
         app.launch()
         assertLabel(app.staticTexts["connection-status"], "Connected")
         assertLabel(app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch, "21.5")
-        assertLabel(app.staticTexts["state-switch.fan"], "On")
+        assertValue(app.buttons["accessory-switch.fan"], contains: "On")
+        attachScreenshot(of: app, named: "Studio dashboard")
+    }
+
+    @MainActor
+    private func attachScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Studio dashboard"
+        screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }
@@ -101,9 +116,10 @@ final class HousePanelUITests: XCTestCase {
     @MainActor
     private func launchWithoutConnection(_ app: XCUIApplication) {
         app.launch()
-        let settings = app.buttons["Connection settings"]
-        if settings.exists {
-            settings.tap()
+        let options = app.buttons["Dashboard options"]
+        if options.exists {
+            options.tap()
+            app.buttons["Connection settings"].tap()
             app.buttons["Disconnect…"].tap()
             app.buttons["Disconnect"].tap()
         }
@@ -132,31 +148,24 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication, above bottom: CGFloat = .infinity,
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication,
                         file: StaticString = #filePath, line: UInt = #line) {
         if !element.isHittable { dismissPasswordPrompt(in: app) }
-        func visible() -> Bool { element.isHittable && element.frame.maxY < bottom }
-        for _ in 0..<4 where !visible() { app.swipeUp() }
-        XCTAssertTrue(visible(), "Not visible: \(element.debugDescription)", file: file, line: line)
-    }
-
-    @MainActor
-    private func tabRailTop(in app: XCUIApplication) -> CGFloat {
-        // XCTest may report a button as hittable even when the pinned tab rail covers it.
-        app.buttons["tab-Home"].frame.minY - 8
+        for _ in 0..<4 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.isHittable, "Not visible: \(element.debugDescription)", file: file, line: line)
     }
 
     @MainActor
     private func press(_ id: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let button = app.buttons[id]
-        reveal(button, in: app, above: tabRailTop(in: app), file: file, line: line)
+        reveal(button, in: app, file: file, line: line)
         button.tap()
     }
 
     @MainActor
     private func adjust(_ id: String, to position: CGFloat, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let slider = app.sliders[id]
-        reveal(slider, in: app, above: tabRailTop(in: app), file: file, line: line)
+        reveal(slider, in: app, file: file, line: line)
         slider.adjust(toNormalizedSliderPosition: position)
         let target = Int(position * 100)
         let closeToTarget = NSPredicate { object, _ in
@@ -171,6 +180,14 @@ final class HousePanelUITests: XCTestCase {
     @MainActor
     private func assertLabel(_ element: XCUIElement, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
         let predicate = NSPredicate(format: "exists == true AND label CONTAINS %@", text)
+        let done = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 6), .completed, element.debugDescription, file: file, line: line)
+    }
+
+    @MainActor
+    private func assertValue(_ element: XCUIElement, contains text: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        let predicate = NSPredicate(format: "exists == true AND value CONTAINS %@", text)
         let done = XCTNSPredicateExpectation(predicate: predicate, object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 6), .completed, element.debugDescription, file: file, line: line)
     }

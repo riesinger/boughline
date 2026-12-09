@@ -166,7 +166,7 @@ private struct EntityPicker: View {
                 } label: {
                     HStack {
                         Image(systemName: lane == .badges ? entity.badgeSymbol : entity.kind.symbol)
-                            .foregroundStyle(Panel.mist).frame(width: 26)
+                            .foregroundStyle(.secondary).frame(width: 26)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entity.name).foregroundStyle(.primary)
@@ -175,7 +175,7 @@ private struct EntityPicker: View {
                         }
                         Spacer()
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected ? Panel.amber : Panel.mist)
+                            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                             .accessibilityHidden(true)
                     }
                     .contentShape(Rectangle())

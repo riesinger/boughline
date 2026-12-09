@@ -5,100 +5,211 @@ struct EntityBadge: View {
     let id: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(entity?.name ?? id, systemImage: entity?.badgeSymbol ?? "questionmark.circle")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Panel.mist)
-                .lineLimit(2)
-            Text(entity?.value ?? "—")
-                .font(.system(.title3, design: .rounded, weight: .semibold))
-                .monospacedDigit()
+        HStack(spacing: 8) {
+            Image(systemName: entity?.badgeSymbol ?? "questionmark.circle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entity?.name ?? id)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(entity?.value ?? "—")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
+            .lineLimit(2)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Panel.surface, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .frame(maxWidth: 250)
+        .background(.regularMaterial, in: .capsule)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("badge-\(id)")
     }
 }
 
-struct EntityCard: View {
+struct AccessoryTile: View {
     let entity: Entity
     let online: Bool
     let busy: Bool
+    let showDetail: () -> Void
     let send: (DeviceAction) -> Void
 
+    private var hasPower: Bool { entity.kind == .switch || entity.kind == .light }
+    private var canSend: Bool { online && entity.isAvailable && !busy }
+    private var isActive: Bool { online && entity.isAvailable && entity.isOn }
+    private var state: String {
+        guard entity.isOn, entity.kind == .light, let brightness = entity.brightnessPercent else { return entity.value }
+        return "\(entity.value) · \(brightness)%"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: entity.kind.symbol)
-                    .foregroundStyle(entity.isOn ? Panel.amber : Panel.mist)
-                    .frame(width: 40, height: 40)
-                    .background(Panel.ink, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(entity.name).font(.headline)
-                    Text(entity.value)
-                        .font(.subheadline)
-                        .foregroundStyle(Panel.mist)
-                        .accessibilityIdentifier("state-\(entity.id)")
-                }
-                Spacer(minLength: 0)
-                if busy { ProgressView().accessibilityLabel("Sending command") }
-                if entity.kind == .switch || entity.kind == .light {
+        Group {
+            if hasPower {
+                HStack(spacing: 0) {
                     let action: DeviceAction = entity.isOn ? .turnOff : .turnOn
                     Button { send(action) } label: {
-                        Label(action.title, systemImage: action.symbol)
-                            .labelStyle(.iconOnly)
-                            .font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .foregroundStyle(entity.isOn ? Panel.ink : Panel.text)
-                            .background(entity.isOn ? Panel.amber : Panel.ink, in: Circle())
+                        AccessoryIcon(symbol: entity.kind.symbol, active: isActive, busy: busy)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(action.title) \(entity.name)")
                     .accessibilityIdentifier("power-\(entity.id)")
+                    .disabled(!canSend)
+                    openButton { nameAndState }
+                        .padding(.leading, 7)
                 }
-            }
-            let actions = entity.actions
-            if !actions.isEmpty {
-                ViewThatFits(in: .horizontal) {
-                    HStack { actionButtons(actions) }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading) { actionButtons(actions) }
+            } else {
+                openButton {
+                    HStack(spacing: 7) {
+                        AccessoryIcon(symbol: entity.kind.symbol, active: false, busy: busy)
+                        nameAndState
+                    }
                 }
-            }
-            if entity.kind == .light, let brightness = entity.brightnessPercent {
-                PercentControl(title: "Brightness", value: brightness) {
-                    send($0 == 0 ? .turnOff : .brightness($0))
-                }
-                .accessibilityIdentifier("brightness-\(entity.id)")
-            }
-            if let position = entity.shadePosition {
-                PercentControl(title: "Open position", value: position) { send(.position($0)) }
-                    .accessibilityIdentifier("position-\(entity.id)")
             }
         }
-        .disabled(!online || !entity.isAvailable || busy)
-        .padding(14)
-        .background(Panel.surface, in: RoundedRectangle(cornerRadius: 18))
-        .accessibilityElement(children: .contain)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .background(isActive ? AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground))
+                    : AnyShapeStyle(.regularMaterial), in: .rect(cornerRadius: 22))
     }
 
-    private func actionButtons(_ actions: [DeviceAction]) -> some View {
-        ForEach(actions, id: \.self) { action in
-            Button(action.title, systemImage: action.symbol) { send(action) }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityLabel("\(action.title) \(entity.name)")
-                .accessibilityIdentifier("\(action.service)-\(entity.id)")
+    private var nameAndState: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(entity.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(2)
+            Text(state)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func openButton<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        Button(action: showDetail) {
+            label().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("accessory-\(entity.id)")
+        .accessibilityLabel(entity.name)
+        .accessibilityValue(state)
+        .accessibilityHint("Opens accessory controls")
+    }
+}
+
+private struct AccessoryIcon: View {
+    let symbol: String
+    let active: Bool
+    let busy: Bool
+
+    var body: some View {
+        Group {
+            if busy {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: symbol)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(active ? Color.black : Color.primary)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .background(active ? Color.yellow : Color.primary.opacity(0.08), in: .circle)
+        .accessibilityHidden(true)
+    }
+}
+
+struct AccessoryDetail: View {
+    let model: HomeModel
+    let id: Entity.ID
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let entity = model.entities[id]
+        NavigationStack {
+            ScrollView {
+                if let entity {
+                    detail(entity)
+                } else {
+                    ContentUnavailableView("Entity not found", systemImage: "questionmark.circle")
+                }
+            }
+            .navigationTitle(entity?.name ?? id)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: {
+                        Label("Close", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                    }
+                    .accessibilityIdentifier("close-accessory")
+                }
+            }
+        }
+    }
+
+    private func detail(_ entity: Entity) -> some View {
+        let busy = model.pending.contains(id)
+        let actions = if entity.kind == .light || entity.kind == .switch {
+            [entity.isOn ? DeviceAction.turnOff : .turnOn]
+        } else {
+            entity.actions
+        }
+        return VStack(spacing: 18) {
+            VStack(spacing: 8) {
+                AccessoryIcon(symbol: entity.kind.symbol, active: entity.isOn && model.isOnline, busy: busy)
+                Text(entity.value)
+                    .font(.title3.weight(.semibold))
+                    .accessibilityIdentifier("detail-state-\(id)")
+            }
+            VStack(spacing: 16) {
+                if !actions.isEmpty {
+                    GlassEffectContainer(spacing: 8) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 106), spacing: 8)], spacing: 8) {
+                            ForEach(actions, id: \.self) { action in
+                                Button { send(action) } label: {
+                                    Label(action.title, systemImage: action.symbol)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.glass)
+                                .controlSize(.large)
+                                .accessibilityIdentifier("\(action.service)-\(id)")
+                            }
+                        }
+                    }
+                }
+                if entity.kind == .light, let brightness = entity.brightnessPercent {
+                    PercentControl(title: "Brightness", value: brightness, identifier: "brightness-\(id)") {
+                        send($0 == 0 ? .turnOff : .brightness($0))
+                    }
+                }
+                if let position = entity.shadePosition {
+                    PercentControl(title: "Open position", value: position, identifier: "position-\(id)") {
+                        send(.position($0))
+                    }
+                }
+            }
+            .disabled(!model.isOnline || !entity.isAvailable || busy)
+        }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func send(_ action: DeviceAction) {
+        Task { await model.send(action, to: id) }
     }
 }
 
 private struct PercentControl: View {
     let title: String
     let value: Int
+    let identifier: String
     let submit: (Int) -> Void
     @State private var draft: Double?
 
@@ -111,7 +222,7 @@ private struct PercentControl: View {
                     .monospacedDigit()
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Panel.mist)
+            .foregroundStyle(.secondary)
             .accessibilityHidden(true)
             Slider(value: Binding(
                 get: { draft ?? Double(value) },
@@ -129,6 +240,7 @@ private struct PercentControl: View {
                     commit(draft)
                 }
             }
+            .accessibilityIdentifier(identifier)
         }
     }
 
