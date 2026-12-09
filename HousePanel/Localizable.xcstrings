@@ -1,6 +1,14 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ left": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Noch %@" } } } },
+    "ETA entity": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Entität für Zielzeit oder Restdauer" } } } },
+    "ETA reached": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Zielzeit erreicht" } } } },
+    "Progress type": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Fortschrittsart" } } } },
+    "Start time": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Startzeit" } } } },
+    "Time remaining": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Restzeit" } } } },
+    "Use a timestamp or a duration sensor. The bar uses the start time if available; otherwise it fills over the last minutes before the ETA.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Wähle einen Zeitstempel oder einen Sensor für die Restdauer. Mit Startzeit zeigt der Balken den gesamten Verlauf, sonst nur das eingestellte Zeitfenster vor der Zielzeit." } } } },
+    "Window (minutes)": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Zeitfenster (Minuten)" } } } },
     "%lld lights on": {
       "localizations": {
         "de": { "variations": { "plural": {

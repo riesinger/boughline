@@ -157,12 +157,70 @@ struct DashboardProgress: Codable, Hashable {
     var entityID = ""
     var minimum = 0.0
     var maximum = 100.0
+    var eta: ETA?
+
+    struct ETA: Codable, Hashable {
+        var windowMinutes = 60.0
+        var startEntityID: String?
+
+        static func validWindow(_ minutes: Double) -> Bool {
+            let seconds = minutes * 60
+            return seconds > 0 && seconds < Double(Int64.max)
+        }
+
+        static func timestamp(_ state: String) -> Date? {
+            guard state.utf8.count >= 20 else { return nil }
+            return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(state))
+                ?? (try? Date.ISO8601FormatStyle().parse(state))
+        }
+
+        static func secondsPerUnit(_ unit: String?) -> Double? {
+            switch unit {
+            case "µs", "μs": 0.000001
+            case "ms": 0.001
+            case "s": 1
+            case "min": 60
+            case "h": 3_600
+            case "d": 86_400
+            default: nil
+            }
+        }
+    }
+
+    enum Reading {
+        case numeric(Double)
+        case deadline(DateInterval)
+        case remaining(seconds: TimeInterval, fraction: Double)
+    }
+
+    func reading(for state: String, unit: String?, startState: String?) -> Reading? {
+        guard let eta else { return fraction(for: state).map(Reading.numeric) }
+        guard ETA.validWindow(eta.windowMinutes) else { return nil }
+        let window = eta.windowMinutes * 60
+        if let end = ETA.timestamp(state) {
+            let start = startState.flatMap(ETA.timestamp).flatMap { $0 < end ? $0 : nil }
+                ?? end.addingTimeInterval(-window)
+            // Extremely small configured windows can round to the same Date.
+            guard start < end else { return nil }
+            return .deadline(DateInterval(start: start, end: end))
+        }
+        guard let value = Double(state), let scale = ETA.secondsPerUnit(unit) else { return nil }
+        let seconds = value * scale
+        guard seconds.isFinite, abs(seconds) < Double(Int64.max) else { return nil }
+        let remaining = max(0, seconds)
+        return .remaining(seconds: remaining, fraction: 1 - min(window, remaining) / window)
+    }
+
+    static func sample(_ interval: DateInterval, at now: Date) -> (seconds: TimeInterval, fraction: Double) {
+        let remaining = max(0, interval.end.timeIntervalSince(now))
+        return (remaining, 1 - min(interval.duration, remaining) / interval.duration)
+    }
 
     static func validRange(_ minimum: Double, _ maximum: Double) -> Bool {
         maximum > minimum && (maximum - minimum).isFinite
     }
 
-    func fraction(for state: String) -> Double? {
+    private func fraction(for state: String) -> Double? {
         guard let value = Double(state), value.isFinite,
               Self.validRange(minimum, maximum) else { return nil }
         return (min(maximum, max(minimum, value)) - minimum) / (maximum - minimum)

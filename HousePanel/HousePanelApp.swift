@@ -241,7 +241,9 @@ private struct DashboardPage: View {
                             }
                         case let .progress(progress):
                             let entity = entities[progress.entityID]
-                            ProgressTile(name: name ?? entity?.name ?? progress.entityID, fraction: entity.flatMap { progress.fraction(for: $0.state) })
+                            let start = progress.eta?.startEntityID.flatMap { entities[$0]?.state }
+                            let reading = entity.flatMap { progress.reading(for: $0.state, unit: $0.attributes.unit, startState: start) }
+                            ProgressTile(name: name ?? entity?.name ?? progress.entityID, reading: reading, isETA: progress.eta != nil)
                         }
                     }
                 }

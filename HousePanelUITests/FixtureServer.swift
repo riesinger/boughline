@@ -46,6 +46,9 @@ final class FixtureServer: Sendable {
             add("cover.garage", "Garage door", "closed", ["device_class": "garage", "supported_features": 3])
             add("sensor.room_temperature", "Room temperature", "21.5", ["device_class": "temperature", "unit_of_measurement": "°C"])
             add("sensor.cycle_progress", "Cycle progress", "25", ["unit_of_measurement": "%"])
+            add("sensor.cycle_eta", "Cycle ETA", "unavailable", ["device_class": "timestamp"])
+            add("sensor.cycle_started", "Cycle started", "unavailable", ["device_class": "timestamp"])
+            add("sensor.cycle_remaining", "Cycle remaining", "30", ["device_class": "duration", "unit_of_measurement": "min"])
         }
 
         private func add(_ id: String, _ name: String, _ value: String, _ extra: [String: Any] = [:]) {

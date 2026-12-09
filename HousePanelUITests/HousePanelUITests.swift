@@ -545,7 +545,7 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func attachScreenshot(of app: XCUIApplication, named name: String) {
+    func attachScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name
         screenshot.lifetime = .keepAlways
@@ -576,7 +576,7 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchWithoutConnection(_ app: XCUIApplication) {
+    func launchWithoutConnection(_ app: XCUIApplication) {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let options = app.buttons["Dashboard options"]
@@ -590,7 +590,7 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func fillConnection(_ app: XCUIApplication, address: String, token: String) {
+    func fillConnection(_ app: XCUIApplication, address: String, token: String) {
         fillServerAddress(app, address: address)
         app.buttons["Use an access token"].tap()
         let field = app.secureTextFields["access-token"]
@@ -608,7 +608,7 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func dismissPasswordPrompt(in app: XCUIApplication) {
+    func dismissPasswordPrompt(in app: XCUIApplication) {
         let later = app.buttons.matching(NSPredicate(format: "label IN %@", ["Später", "Not Now", "Later"])).firstMatch
         for _ in 0..<3 {
             guard later.waitForExistence(timeout: 3) else { return }
@@ -627,7 +627,7 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func press(_ id: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    func press(_ id: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let button = app.buttons[id]
         reveal(button, in: app, file: file, line: line)
         button.tap()
@@ -656,7 +656,7 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func assertValue(_ element: XCUIElement, contains text: String,
+    func assertValue(_ element: XCUIElement, contains text: String,
                              file: StaticString = #filePath, line: UInt = #line) {
         let predicate = NSPredicate(format: "exists == true AND value CONTAINS %@", text)
         let done = XCTNSPredicateExpectation(predicate: predicate, object: element)

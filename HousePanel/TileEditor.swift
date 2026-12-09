@@ -22,6 +22,9 @@ struct TileEditor: View {
     @State private var progressSource: Entity.ID
     @State private var minimum: String
     @State private var maximum: String
+    @State private var useETA: Bool
+    @State private var windowMinutes: String
+    @State private var startSource: Entity.ID
     @State private var modeSource: Entity.ID
 
     init(sourceName: String, name: String?, model: HomeModel, rule: TileVisibility?, configuration: Configuration = .basic,
@@ -39,10 +42,16 @@ struct TileEditor: View {
             _progressSource = State(initialValue: progress.entityID)
             _minimum = State(initialValue: Self.boundText(progress.minimum))
             _maximum = State(initialValue: Self.boundText(progress.maximum))
+            _useETA = State(initialValue: progress.eta != nil)
+            _windowMinutes = State(initialValue: Self.boundText(progress.eta?.windowMinutes ?? DashboardProgress.ETA().windowMinutes))
+            _startSource = State(initialValue: progress.eta?.startEntityID ?? "")
         } else {
             _progressSource = State(initialValue: "")
             _minimum = State(initialValue: "")
             _maximum = State(initialValue: "")
+            _useETA = State(initialValue: false)
+            _windowMinutes = State(initialValue: "")
+            _startSource = State(initialValue: "")
         }
         if case let .vacuum(source) = configuration {
             _modeSource = State(initialValue: source ?? "")
@@ -123,30 +132,64 @@ struct TileEditor: View {
 
     private var progressSection: some View {
         Section {
+            Picker("Progress type", selection: $useETA) {
+                Text("Numeric").tag(false)
+                Text("Time remaining").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: useETA) { _, _ in
+                if let entity = model.entities[progressSource], !progressSourceKind.accepts(entity) {
+                    progressSource = ""
+                }
+            }
             NavigationLink {
-                TileEntityPicker(model: model, kind: .progress, selected: progressSource) { selection in
-                    if let selection { progressSource = selection.id }
+                TileEntityPicker(model: model, kind: progressSourceKind, selected: progressSource) { selection in
+                    if let selection {
+                        progressSource = selection.id
+                        if !TileEntityPicker.Kind.startTime.accepts(selection) { startSource = "" }
+                        if startSource == selection.id { startSource = "" }
+                    }
                 }
             } label: {
-                LabeledContent("Numeric entity", value: entityName(progressSource))
+                let title: LocalizedStringKey = useETA ? "ETA entity" : "Numeric entity"
+                LabeledContent(title, value: entityName(progressSource))
             }
             .accessibilityIdentifier("progress-source")
-            LabeledContent("Minimum") {
-                TextField("Minimum", text: $minimum)
-                    .keyboardType(.numbersAndPunctuation)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityIdentifier("progress-minimum")
-            }
-            LabeledContent("Maximum") {
-                TextField("Maximum", text: $maximum)
-                    .keyboardType(.numbersAndPunctuation)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityIdentifier("progress-maximum")
+            if useETA {
+                if let source = model.entities[progressSource], TileEntityPicker.Kind.startTime.accepts(source) {
+                    NavigationLink {
+                        TileEntityPicker(model: model, kind: .startTime, selected: startSource, excluding: progressSource) {
+                            startSource = $0?.id ?? ""
+                        }
+                    } label: {
+                        LabeledContent("Start time", value: startSource.isEmpty ? String(localized: "None") : entityName(startSource))
+                    }
+                    .accessibilityIdentifier("progress-start-source")
+                }
+                boundField("Window (minutes)", text: $windowMinutes, id: "progress-window")
+            } else {
+                boundField("Minimum", text: $minimum, id: "progress-minimum")
+                boundField("Maximum", text: $maximum, id: "progress-maximum")
             }
         } header: {
             Text("Progress range")
         } footer: {
-            Text("The minimum is 0% and the maximum is 100%.")
+            if useETA {
+                Text("Use a timestamp or a duration sensor. The bar uses the start time if available; otherwise it fills over the last minutes before the ETA.")
+            } else {
+                Text("The minimum is 0% and the maximum is 100%.")
+            }
+        }
+    }
+
+    private var progressSourceKind: TileEntityPicker.Kind { useETA ? .eta : .progress }
+
+    private func boundField(_ title: LocalizedStringKey, text: Binding<String>, id: String) -> some View {
+        LabeledContent(title) {
+            TextField(title, text: text)
+                .keyboardType(.numbersAndPunctuation)
+                .multilineTextAlignment(.trailing)
+                .accessibilityIdentifier(id)
         }
     }
 
@@ -168,9 +211,20 @@ struct TileEditor: View {
         case .basic: return .basic
         case .vacuum: return .vacuum(modeSource.isEmpty ? nil : modeSource)
         case let .progress(progress):
-            guard !progressSource.isEmpty, let lower = Double(normalizeNumber(minimum)),
-                  let upper = Double(normalizeNumber(maximum)), DashboardProgress.validRange(lower, upper) else { return nil }
-            return .progress(DashboardProgress(id: progress.id, entityID: progressSource, minimum: lower, maximum: upper))
+            guard !progressSource.isEmpty else { return nil }
+            var updated = progress
+            updated.entityID = progressSource
+            if useETA {
+                guard let window = Double(normalizeNumber(windowMinutes)), DashboardProgress.ETA.validWindow(window) else { return nil }
+                updated.eta = .init(windowMinutes: window, startEntityID: startSource.isEmpty ? nil : startSource)
+            } else {
+                guard let lower = Double(normalizeNumber(minimum)),
+                      let upper = Double(normalizeNumber(maximum)), DashboardProgress.validRange(lower, upper) else { return nil }
+                updated.minimum = lower
+                updated.maximum = upper
+                updated.eta = nil
+            }
+            return .progress(updated)
         }
     }
 
@@ -202,12 +256,18 @@ struct TileEditor: View {
 
 private struct TileEntityPicker: View {
     enum Kind: String {
-        case visibility, progress, mode
+        case visibility, progress, mode, eta, startTime
+
+        var clearsSelection: Bool { self == .mode || self == .startTime }
 
         func accepts(_ entity: Entity) -> Bool {
             switch self {
             case .visibility: return true
             case .mode: return entity.domain == "select"
+            case .startTime:
+                return entity.attributes.deviceClass == "timestamp" || DashboardProgress.ETA.timestamp(entity.state) != nil
+            case .eta:
+                return Self.startTime.accepts(entity) || DashboardProgress.ETA.secondsPerUnit(entity.attributes.unit) != nil
             case .progress:
                 if Double(entity.state)?.isFinite == true { return true }
                 return !entity.isAvailable && ["sensor", "number", "input_number", "counter"].contains(entity.domain)
@@ -218,6 +278,7 @@ private struct TileEntityPicker: View {
     let model: HomeModel
     let kind: Kind
     let selected: String
+    var excluding: String? = nil
     let choose: (Entity?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -225,13 +286,14 @@ private struct TileEntityPicker: View {
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let entities = model.entities.values.lazy.filter {
-            kind.accepts($0) && (search.isEmpty || $0.name.localizedStandardContains(search) || $0.id.localizedStandardContains(search))
+            $0.id != excluding && kind.accepts($0)
+                && (search.isEmpty || $0.name.localizedStandardContains(search) || $0.id.localizedStandardContains(search))
         }.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
         List {
-            if kind == .mode, search.isEmpty {
+            if kind.clearsSelection, search.isEmpty {
                 Button("None") {
                     choose(nil)
                     dismiss()
@@ -258,7 +320,7 @@ private struct TileEntityPicker: View {
             }
         }
         .overlay {
-            if entities.isEmpty, kind != .mode || !search.isEmpty {
+            if entities.isEmpty, !kind.clearsSelection || !search.isEmpty {
                 if search.isEmpty { ContentUnavailableView("No entities available", systemImage: "rectangle.dashed") }
                 else { ContentUnavailableView.search(text: search) }
             }
