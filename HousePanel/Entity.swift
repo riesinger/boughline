@@ -103,6 +103,8 @@ struct Entity: Decodable, Identifiable, Sendable {
         return attributes.position.map { min(100, max(0, $0)) }
     }
 
+    var supportsRoomCleaning: Bool { kind == .vacuum && hasFeature(16384) }
+
     var actions: [DeviceAction] {
         switch kind {
         case .vacuum:
@@ -128,6 +130,7 @@ struct Entity: Decodable, Identifiable, Sendable {
 
 enum DeviceAction: Hashable, Sendable {
     case turnOn, turnOff, brightness(Int), start, pause, stopVacuum, dock
+    case cleanRooms([VacuumRoom.ID])
     case open, close, stopShade, position(Int)
 
     var service: String {
@@ -138,16 +141,18 @@ enum DeviceAction: Hashable, Sendable {
         case .pause: "pause"
         case .stopVacuum: "stop"
         case .dock: "return_to_base"
+        case .cleanRooms: "clean_area"
         case .open: "open_cover"
         case .close: "close_cover"
         case .stopShade: "stop_cover"
         case .position: "set_cover_position"
         }
     }
-    var parameter: (String, Int)? {
+    var parameter: (String, Any)? {
         switch self {
         case let .brightness(value): ("brightness_pct", value)
         case let .position(value): ("position", value)
+        case let .cleanRooms(ids): ("cleaning_area_id", ids)
         default: nil
         }
     }
@@ -160,6 +165,7 @@ enum DeviceAction: Hashable, Sendable {
         case .pause: "Pause"
         case .stopVacuum, .stopShade: "Stop"
         case .dock: "Dock"
+        case .cleanRooms: "Clean rooms"
         case .open: "Open"
         case .close: "Close"
         case .position: "Set position"
@@ -173,6 +179,7 @@ enum DeviceAction: Hashable, Sendable {
         case .pause: "pause.fill"
         case .stopVacuum, .stopShade: "stop.fill"
         case .dock: "arrow.uturn.down"
+        case .cleanRooms: "square.grid.2x2"
         case .open: "chevron.up"
         case .close: "chevron.down"
         case .position: "arrow.up.and.down"

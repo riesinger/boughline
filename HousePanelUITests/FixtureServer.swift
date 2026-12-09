@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Network
 
-/// Loopback HTTP endpoint in the UI test runner. The app uses its normal URLSession client.
+/// Loopback Home Assistant endpoint. The app uses its normal URLSession client.
 final class FixtureServer: Sendable {
     static let token = "fixture-token"
 
@@ -23,11 +23,15 @@ final class FixtureServer: Sendable {
         var exchanges = 0
         var refreshes = 0
         var revoked = false
+        var failNextRoomLookup = false
+        var roomMapping = ["kitchen": ["segment-11", "segment-12"], "living_room": ["segment-7"], "removed": ["segment-8"]]
+        var roomCleaningRequests: [[String]] = []
         init() {
             add("light.desk", "Desk lamp", "off", ["supported_color_modes": ["brightness"]])
             add("switch.fan", "Desk fan", "off")
             add("switch.unavailable", "Unplugged fan", "unavailable")
-            add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 16])
+            add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 16 + 16384])
+            add("vacuum.basic", "Basic vacuum", "docked", ["supported_features": 8192])
             add("cover.roller", "Roller shade", "closed", ["device_class": "shade", "supported_features": 15, "current_position": 0])
             add("cover.garage", "Garage door", "closed", ["device_class": "garage", "supported_features": 3])
             add("sensor.room_temperature", "Room temperature", "21.5", ["device_class": "temperature", "unit_of_measurement": "°C"])
@@ -79,6 +83,10 @@ final class FixtureServer: Sendable {
 
     var signInRequests: [String] { queue.sync { state.signInRequests } }
 
+    func failNextRoomLookup() { queue.sync { state.failNextRoomLookup = true } }
+    func setVacuumRoomMapping(_ mapping: [String: [String]]) { queue.sync { state.roomMapping = mapping } }
+    var roomCleaningRequests: [[String]] { queue.sync { state.roomCleaningRequests } }
+
     private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, done, error in
             guard let self, error == nil else { connection.cancel(); return }
@@ -106,6 +114,10 @@ final class FixtureServer: Sendable {
 
     private func respond(to connection: NWConnection, headers: [String], body: Data) {
         let request = headers.first?.split(separator: " ") ?? []
+        if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/websocket" {
+            upgradeSocket(headers: headers, on: connection)
+            return
+        }
         if request.count >= 2, let target = URLComponents(string: String(request[1])),
            let reply = oauthResponse(method: request[0], target: target, body: body) {
             send(reply.status, body: reply.body, headers: reply.headers, to: connection)
@@ -151,6 +163,115 @@ final class FixtureServer: Sendable {
     private func send(_ status: String, body: Data, headers: String = "Content-Type: application/json\r\n", to connection: NWConnection) {
         let header = "HTTP/1.1 \(status)\r\n\(headers)Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(header.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    private enum SocketPhase: Sendable { case auth, entityRegistry, areaRegistry, finished }
+
+    private func upgradeSocket(headers: [String], on connection: NWConnection) {
+        guard state.online else {
+            send("503 Service Unavailable", body: Data(), to: connection)
+            return
+        }
+        func header(_ name: String) -> String? {
+            headers.first { $0.lowercased().hasPrefix("\(name):") }
+                .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
+        }
+        guard header("upgrade")?.lowercased() == "websocket", let key = header("sec-websocket-key") else {
+            send("400 Bad Request", body: Data(), to: connection)
+            return
+        }
+        // RFC 6455 specifies SHA-1 for the handshake challenge.
+        let accept = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8)))
+            .base64EncodedString()
+        let upgrade = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
+        sendSocket(["type": "auth_required", "ha_version": "2026.12.0"], on: connection,
+                   next: .auth, prefix: Data(upgrade.utf8))
+    }
+
+    private func receiveSocket(on connection: NWConnection, phase: SocketPhase, buffer: Data) {
+        if buffer.count >= 2 {
+            if buffer[0] == 0x88 { connection.cancel(); return }
+            // This fixture only handles short, complete, masked client text frames.
+            guard buffer[0] == 0x81, buffer[1] & 0x80 != 0, buffer[1] & 0x7F != 127 else {
+                connection.cancel()
+                return
+            }
+            let shortLength = Int(buffer[1] & 0x7F)
+            let headerSize = shortLength == 126 ? 4 : 2
+            if buffer.count >= headerSize {
+                let length = shortLength == 126 ? Int(buffer[2]) * 256 + Int(buffer[3]) : shortLength
+                let start = headerSize + 4
+                guard length <= 16_384 else { connection.cancel(); return }
+                if buffer.count >= start + length {
+                    let payload = Data(buffer[start..<(start + length)].enumerated().map {
+                        $0.element ^ buffer[headerSize + $0.offset % 4]
+                    })
+                    guard let message = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+                        connection.cancel()
+                        return
+                    }
+                    respondToSocket(message, on: connection, phase: phase, remainder: Data(buffer.dropFirst(start + length)))
+                    return
+                }
+            }
+        }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, error in
+            guard let self, let data, !data.isEmpty, error == nil else { connection.cancel(); return }
+            self.receiveSocket(on: connection, phase: phase, buffer: buffer + data)
+        }
+    }
+
+    private func respondToSocket(_ request: [String: Any], on connection: NWConnection, phase: SocketPhase, remainder: Data) {
+        let type = request["type"] as? String
+        switch phase {
+        case .auth where type == "auth":
+            let token = request["access_token"] as? String
+            let valid = token == Self.token || (token != nil && token == state.accessToken)
+            sendSocket(["type": valid ? "auth_ok" : "auth_invalid", "ha_version": "2026.12.0"], on: connection,
+                       next: valid ? .entityRegistry : nil, remainder: remainder)
+        case .entityRegistry where type == "config/entity_registry/get":
+            guard let id = request["id"] as? Int, request["entity_id"] as? String == "vacuum.rover" else {
+                connection.cancel()
+                return
+            }
+            if state.failNextRoomLookup {
+                state.failNextRoomLookup = false
+                sendSocket(["id": id, "type": "result", "success": false,
+                            "error": ["code": "home_assistant_error", "message": "Fixture room lookup failed"]],
+                           on: connection, next: .finished, remainder: remainder)
+            } else {
+                let entry: [String: Any] = ["options": ["vacuum": ["area_mapping": state.roomMapping]]]
+                sendSocket(["id": id, "type": "result", "success": true, "result": entry],
+                           on: connection, next: .areaRegistry, remainder: remainder)
+            }
+        case .areaRegistry where type == "config/area_registry/list":
+            guard let id = request["id"] as? Int else { connection.cancel(); return }
+            let areas = [
+                ["area_id": "kitchen", "name": "Kitchen"],
+                ["area_id": "living_room", "name": "Living room"],
+                ["area_id": "garage", "name": "Garage"]
+            ]
+            sendSocket(["id": id, "type": "result", "success": true, "result": areas],
+                       on: connection, next: .finished, remainder: remainder)
+        default: connection.cancel()
+        }
+    }
+
+    private func sendSocket(_ message: [String: Any], on connection: NWConnection, next: SocketPhase?,
+                            remainder: Data = Data(), prefix: Data = Data()) {
+        let payload = try! JSONSerialization.data(withJSONObject: message)
+        var frame = prefix
+        frame.append(0x81)
+        if payload.count < 126 {
+            frame.append(UInt8(payload.count))
+        } else {
+            frame.append(contentsOf: [126, UInt8(payload.count >> 8), UInt8(truncatingIfNeeded: payload.count)])
+        }
+        frame.append(payload)
+        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+            guard let self, let next, error == nil else { connection.cancel(); return }
+            self.receiveSocket(on: connection, phase: next, buffer: remainder)
+        })
     }
 
     private func oauthResponse(method: Substring, target: URLComponents, body: Data) -> Reply? {
@@ -239,6 +360,11 @@ final class FixtureServer: Sendable {
         case ("vacuum.rover", "vacuum/start"): entity["state"] = "cleaning"
         case ("vacuum.rover", "vacuum/pause"): entity["state"] = "paused"
         case ("vacuum.rover", "vacuum/return_to_base"): entity["state"] = "returning"
+        case ("vacuum.rover", "vacuum/clean_area"):
+            guard let rooms = data["cleaning_area_id"] as? [String], !rooms.isEmpty,
+                  rooms.allSatisfy({ state.roomMapping[$0]?.isEmpty == false }) else { return nil }
+            state.roomCleaningRequests.append(rooms)
+            entity["state"] = "cleaning"
         case ("cover.roller", "cover/open_cover"):
             entity["state"] = "open"
             attributes["current_position"] = 100

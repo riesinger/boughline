@@ -187,6 +187,17 @@ struct AccessoryDetail: View {
                         }
                     }
                 }
+                if entity.supportsRoomCleaning {
+                    NavigationLink {
+                        VacuumRoomPicker(model: model, id: id)
+                    } label: {
+                        Label("Clean rooms", systemImage: "square.grid.2x2")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("clean-rooms-\(id)")
+                }
                 if entity.kind == .light, let brightness = entity.brightnessPercent {
                     PercentControl(title: "Brightness", value: brightness, identifier: "brightness-\(id)") {
                         send($0 == 0 ? .turnOff : .brightness($0))

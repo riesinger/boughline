@@ -15,6 +15,7 @@ private struct DashboardView: View {
     let model: HomeModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var sheet: Sheet?
+    @State private var jump: DashboardJump?
 
     private enum Sheet: Hashable, Identifiable {
         case connection, editor, editTab(DashboardTab.ID), accessory(Entity.ID)
@@ -24,6 +25,11 @@ private struct DashboardView: View {
     private struct MonitorKey: Equatable {
         let active: Bool
         let session: UUID
+    }
+
+    private struct TabViewIdentity: Hashable {
+        let session: UUID
+        let layout: Int
     }
 
     var body: some View {
@@ -41,6 +47,7 @@ private struct DashboardView: View {
         .onChange(of: model.needsSignIn) { _, expired in
             if expired, sheet == nil { sheet = .connection }
         }
+        .onChange(of: model.sessionID) { jump = nil }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .connection: ConnectionView(model: model)
@@ -59,21 +66,26 @@ private struct DashboardView: View {
     private func tabs(selected: DashboardTab.ID) -> some View {
         TabView(selection: Binding(
             get: { selected },
-            set: { model.select($0) }
+            set: { id in
+                if model.dashboard.selectedTab?.id != id { jump = nil }
+                model.select(id)
+            }
         )) {
             ForEach(model.dashboard.tabs) { tab in
-                Tab(tab.name, systemImage: tab.icon.symbol, value: tab.id) {
+                Tab(tab.name, systemImage: tab.icon, value: tab.id) {
                     NavigationStack {
-                        DashboardPage(model: model, tab: tab) {
+                        DashboardPage(model: model, tabID: tab.id, jump: $jump) {
                             sheet = .editTab(tab.id)
                         } showAccessory: { id in
                             sheet = .accessory(id)
+                        } openLink: { destination in
+                            jump = DashboardJump(destination: destination)
+                            model.select(destination.tabID)
                         }
-                        .navigationTitle(tab.name)
                         .navigationBarTitleDisplayMode(.large)
                         .toolbar {
                             ToolbarItemGroup(placement: .topBarTrailing) {
-                                Button("Add controls or badges", systemImage: "plus") {
+                                Button("Add sections or tiles", systemImage: "plus") {
                                     sheet = .editTab(tab.id)
                                 }
                                 .labelStyle(.iconOnly)
@@ -91,7 +103,8 @@ private struct DashboardView: View {
             }
         }
         .tabViewStyle(.tabBarOnly)
-        .id(model.sessionID)
+        // Native tabs retain their page hosts. Recreate them after a layout commit, not a state refresh.
+        .id(TabViewIdentity(session: model.sessionID, layout: model.layoutRevision))
     }
 
     private var onboarding: some View {
@@ -116,75 +129,157 @@ private struct DashboardView: View {
     }
 }
 
+private struct DashboardJump: Identifiable {
+    let id = UUID()
+    let destination: DashboardDestination
+}
+
 private struct DashboardPage: View {
     let model: HomeModel
-    let tab: DashboardTab
+    let tabID: DashboardTab.ID
+    @Binding var jump: DashboardJump?
     let editTab: () -> Void
     let showAccessory: (Entity.ID) -> Void
+    let openLink: (DashboardDestination) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if tab.badges.isEmpty && tab.controls.isEmpty {
-                    ContentUnavailableView {
-                        Label("Make this tab yours", systemImage: "square.grid.2x2")
-                    } description: {
-                        Text("Add devices to control and readings to see at a glance.")
-                    } actions: {
-                        Button("Add controls or badges", systemImage: "plus", action: editTab)
-                            .buttonStyle(.glass)
-                    }
-                }
-                if !tab.badges.isEmpty {
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 8) {
-                            ForEach(tab.badges, id: \.self) { id in
-                                EntityBadge(entity: model.entities[id], id: id)
+        if let tab = model.dashboard.tabs.first(where: { $0.id == tabID }) {
+            page(tab).navigationTitle(tab.name)
+        }
+    }
+
+    private var activeJump: DashboardJump? {
+        guard model.dashboard.selectedTab?.id == tabID, jump?.destination.tabID == tabID else { return nil }
+        return jump
+    }
+
+    private func page(_ tab: DashboardTab) -> some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    if tab.sections.count == 1, let section = tab.sections.first, section.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            heading(section.name)
+                            ContentUnavailableView {
+                                Label("Make this tab yours", systemImage: "square.grid.2x2")
+                            } description: {
+                                Text("Add sections to organize your devices, readings, and links.")
+                            } actions: {
+                                Button("Add sections or tiles", systemImage: "plus", action: editTab)
+                                    .buttonStyle(.glass)
                             }
                         }
+                        .id(section.id)
+                    } else {
+                        ForEach(tab.sections) { section in
+                            group(section).id(section.id)
+                        }
                     }
-                    .scrollIndicators(.hidden)
-                    .accessibilityLabel("Readings")
                 }
-                if !tab.controls.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Accessories")
-                            .font(.title2.bold())
-                            .accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)], spacing: 10) {
-                            ForEach(tab.controls, id: \.self) { id in
-                                if let entity = model.entities[id] {
-                                    AccessoryTile(entity: entity, online: model.isOnline, busy: model.pending.contains(id)) {
-                                        showAccessory(id)
-                                    } send: { action in
-                                        Task { await model.send(action, to: id) }
-                                    }
-                                } else {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Label(id, systemImage: "questionmark.circle")
-                                            .font(.subheadline.weight(.semibold))
-                                        Text(model.isOnline ? "Entity not found" : "Waiting for Home Assistant")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(12)
-                                    .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-                                    .background(.regularMaterial, in: .rect(cornerRadius: 22))
-                                }
+                .frame(maxWidth: 830)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
+                .id(tab.id)
+            }
+            .task(id: activeJump?.id) {
+                guard let jump = activeJump else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                    reader.scrollTo(jump.destination.sectionID ?? tab.id, anchor: .top)
+                }
+            }
+        }
+        .refreshable { await model.refresh() }
+        .background { HomeWallpaper() }
+    }
+
+    private func group(_ section: DashboardSection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            heading(section.name)
+            if !section.badges.isEmpty {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(section.badges, id: \.self) { id in
+                            EntityBadge(entity: model.entities[id], id: id)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .accessibilityLabel("Readings")
+            }
+            if !section.tiles.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)], spacing: 10) {
+                    ForEach(section.tiles) { tile in
+                        switch tile {
+                        case let .entity(id): accessory(id)
+                        case let .link(destination):
+                            if let target = destination.describe(in: model.dashboard.tabs) {
+                                linkTile(target) { openLink(destination) }
                             }
                         }
                     }
                 }
             }
-            .frame(maxWidth: 830)
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity)
+            if section.isEmpty {
+                Text("No tiles yet").font(.subheadline).foregroundStyle(.secondary)
+            }
         }
-        .refreshable { await model.refresh() }
-        .background { HomeWallpaper() }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private func accessory(_ id: Entity.ID) -> some View {
+        if let entity = model.entities[id] {
+            AccessoryTile(entity: entity, online: model.isOnline, busy: model.pending.contains(id)) {
+                showAccessory(id)
+            } send: { action in
+                Task { await model.send(action, to: id) }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                Label(id, systemImage: "questionmark.circle")
+                    .font(.subheadline.weight(.semibold))
+                Text(model.isOnline ? "Entity not found" : "Waiting for Home Assistant")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .background(.regularMaterial, in: .rect(cornerRadius: 22))
+        }
+    }
+
+    private func linkTile(_ target: (title: String, subtitle: String, symbol: String), open: @escaping () -> Void) -> some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: target.symbol)
+                    .font(.body.weight(.medium))
+                    .frame(width: 38, height: 38)
+                    .foregroundStyle(.tint)
+                    .background(Color.accentColor.opacity(0.10), in: .circle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(target.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(target.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .background(.regularMaterial, in: .rect(cornerRadius: 22))
+            .contentShape(.rect(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(target.title)")
+        .accessibilityValue(target.subtitle)
     }
 }
 

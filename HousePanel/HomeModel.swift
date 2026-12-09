@@ -1,41 +1,6 @@
 import Foundation
 import Observation
 
-struct Dashboard: Codable {
-    var tabs: [DashboardTab] = [DashboardTab(name: "Home", icon: .home)]
-    var selection: DashboardTab.ID?
-
-    var selectedTab: DashboardTab? { tabs.first { $0.id == selection } ?? tabs.first }
-}
-
-struct DashboardTab: Codable, Identifiable {
-    var id = UUID()
-    var name: String
-    var icon: TabIcon = .rooms
-    var badges: [String] = []
-    var controls: [String] = []
-}
-
-enum TabIcon: String, Codable, CaseIterable, Identifiable {
-    case home, rooms, living, bedroom, lights, cleaning, shades, outside, readings
-
-    var id: Self { self }
-    var title: String { rawValue.capitalized }
-    var symbol: String {
-        switch self {
-        case .home: "house"
-        case .rooms: "square.grid.2x2"
-        case .living: "sofa"
-        case .bedroom: "bed.double"
-        case .lights: "lightbulb"
-        case .cleaning: "robotic.vacuum"
-        case .shades: "blinds.horizontal.closed"
-        case .outside: "leaf"
-        case .readings: "waveform.path"
-        }
-    }
-}
-
 @MainActor @Observable
 final class HomeModel {
     enum Link {
@@ -45,6 +10,7 @@ final class HomeModel {
     private(set) var server: URL?
     private(set) var entities: [String: Entity] = [:]
     private(set) var dashboard = Dashboard()
+    private(set) var layoutRevision = 0
     private(set) var link: Link = .checking
     private(set) var pending: Set<String> = []
     private(set) var sessionID = UUID()
@@ -203,6 +169,7 @@ final class HomeModel {
         } catch HomeAssistantError.invalidAccessToken where original.oauth != nil {
             // A 401 rejects the request before any device command can run. Don't retry a 403.
             guard session == sessionID else { throw CancellationError() }
+            try Task.checkCancellation()
             let fresh = try await authorizedCredentials(rejecting: original.token)
             try Task.checkCancellation()
             guard session == sessionID else { throw CancellationError() }
@@ -237,6 +204,10 @@ final class HomeModel {
         return try await task.value
     }
 
+    func vacuumRooms(for id: Entity.ID) async throws -> [VacuumRoom] {
+        try await withClient { try await $0.vacuumRooms(for: id) }
+    }
+
     func select(_ id: DashboardTab.ID) {
         guard dashboard.selection != id else { return }
         dashboard.selection = id
@@ -247,6 +218,7 @@ final class HomeModel {
         guard !newValue.tabs.isEmpty else { return }
         dashboard = newValue
         dashboard.selection = dashboard.selectedTab?.id
+        layoutRevision += 1
         saveDashboard()
     }
 

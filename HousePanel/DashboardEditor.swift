@@ -1,15 +1,21 @@
 import SwiftUI
 
+private enum EditorRoute: Hashable {
+    case tab(DashboardTab.ID)
+    case section(DashboardTab.ID, DashboardSection.ID)
+    case icon(DashboardTab.ID)
+}
+
 struct DashboardEditor: View {
     let model: HomeModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Dashboard
-    @State private var path: [DashboardTab.ID]
+    @State private var path: [EditorRoute]
 
     init(model: HomeModel, startTab: DashboardTab.ID? = nil) {
         self.model = model
         _draft = State(initialValue: model.dashboard)
-        _path = State(initialValue: startTab.map { [$0] } ?? [])
+        _path = State(initialValue: startTab.map { [.tab($0)] } ?? [])
     }
 
     var body: some View {
@@ -17,10 +23,10 @@ struct DashboardEditor: View {
             List {
                 Section {
                     ForEach(draft.tabs) { tab in
-                        NavigationLink(value: tab.id) {
+                        NavigationLink(value: EditorRoute.tab(tab.id)) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Label(tab.name, systemImage: tab.icon.symbol)
-                                Text("\(tab.controls.count) controls · \(tab.badges.count) badges")
+                                Label(tab.name, systemImage: tab.icon)
+                                Text("\(tab.sections.count) sections")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -31,11 +37,12 @@ struct DashboardEditor: View {
                     .onDelete { offsets in
                         guard offsets.count < draft.tabs.count else { return }
                         draft.tabs.remove(atOffsets: offsets)
+                        draft.removeDanglingLinks()
                     }
                 } header: {
                     Text("Bottom tabs")
                 } footer: {
-                    Text("Open a tab to change its name, icon, controls, or badges. Tap Edit to reorder or remove tabs.")
+                    Text("Tap Edit to reorder or remove tabs. Removing a tab also removes links to it.")
                 }
                 Button("Add tab", systemImage: "plus", action: addTab)
             }
@@ -45,93 +52,212 @@ struct DashboardEditor: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
                 }
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItem(placement: .primaryAction) {
                     if draft.tabs.count > 1 { EditButton() }
-                    saveButton
                 }
+                ToolbarItem(placement: .confirmationAction) { saveButton }
             }
-            .navigationDestination(for: DashboardTab.ID.self) { id in
-                if let index = draft.tabs.firstIndex(where: { $0.id == id }) {
-                    TabEditor(tab: $draft.tabs[index], model: model)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { saveButton } }
-                }
-            }
+            .navigationDestination(for: EditorRoute.self, destination: destination)
         }
         .interactiveDismissDisabled()
+    }
+
+    @ViewBuilder
+    private func destination(_ route: EditorRoute) -> some View {
+        switch route {
+        case let .tab(id):
+            if let index = draft.tabs.firstIndex(where: { $0.id == id }) {
+                TabEditor(tab: $draft.tabs[index]) {
+                    draft.removeDanglingLinks()
+                } addSection: {
+                    let section = DashboardSection(name: "New section")
+                    draft.tabs[index].sections.append(section)
+                    path.append(.section(id, section.id))
+                }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { saveButton } }
+            }
+        case let .section(tab, id):
+            if let index = draft.tabs.firstIndex(where: { $0.id == tab }),
+               let section = draft.tabs[index].sections.firstIndex(where: { $0.id == id }) {
+                SectionEditor(section: $draft.tabs[index].sections[section], tabs: draft.tabs, model: model)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { saveButton } }
+            }
+        case let .icon(id):
+            if let index = draft.tabs.firstIndex(where: { $0.id == id }) {
+                TabIconPicker(selection: $draft.tabs[index].icon)
+            }
+        }
     }
 
     private var saveButton: some View {
         Button("Save dashboard", role: .confirm) {
             for index in draft.tabs.indices {
-                draft.tabs[index].name = draft.tabs[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+                draft.tabs[index].name = trimmed(draft.tabs[index].name)
+                for section in draft.tabs[index].sections.indices {
+                    draft.tabs[index].sections[section].name = trimmed(draft.tabs[index].sections[section].name)
+                }
             }
             model.updateDashboard(draft)
             dismiss()
         }
-        .disabled(draft.tabs.contains { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        .disabled(draft.tabs.contains { tab in
+            trimmed(tab.name).isEmpty || tab.sections.contains { trimmed($0.name).isEmpty }
+        })
         .accessibilityIdentifier("save-dashboard")
     }
+
+    private func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func addTab() {
         let tab = DashboardTab(name: "New tab")
         draft.tabs.append(tab)
         draft.selection = tab.id
-        path.append(tab.id)
-    }
-}
-
-private enum TileLane: String, Identifiable {
-    case controls, badges
-
-    var id: Self { self }
-    var title: String { rawValue.capitalized }
-    var storage: WritableKeyPath<DashboardTab, [String]> {
-        switch self {
-        case .controls: \.controls
-        case .badges: \.badges
-        }
+        path.append(.tab(tab.id))
     }
 }
 
 private struct TabEditor: View {
     @Binding var tab: DashboardTab
-    let model: HomeModel
-    @State private var picker: TileLane?
+    let pruneLinks: () -> Void
+    let addSection: () -> Void
 
     var body: some View {
         List {
             Section("Tab") {
                 TextField("Tab name", text: $tab.name)
                     .accessibilityIdentifier("tab-name")
-                Picker("Icon", selection: $tab.icon) {
-                    ForEach(TabIcon.allCases) { icon in
-                        Label(icon.title, systemImage: icon.symbol).tag(icon)
-                    }
+                NavigationLink(value: EditorRoute.icon(tab.id)) {
+                    Label("Tab icon", systemImage: tab.icon)
                 }
+                .accessibilityIdentifier("tab-icon")
             }
-            tiles(.controls)
-            tiles(.badges)
+            Section {
+                ForEach(tab.sections) { section in
+                    NavigationLink(section.name, value: EditorRoute.section(tab.id, section.id))
+                        .accessibilityIdentifier("edit-section-\(section.name)")
+                        .deleteDisabled(tab.sections.count == 1)
+                }
+                .onMove { tab.sections.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { offsets in
+                    guard offsets.count < tab.sections.count else { return }
+                    tab.sections.remove(atOffsets: offsets)
+                    pruneLinks()
+                }
+                Button("Add section", systemImage: "plus", action: addSection)
+            } header: {
+                Text("Sections")
+            } footer: {
+                Text("Each section has its own heading, badges, accessory controls, and links.")
+            }
         }
         .navigationTitle("Edit tab")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .primaryAction) { EditButton() } }
-        .sheet(item: $picker) { lane in
-            EntityPicker(model: model, lane: lane, excluded: Set(tab[keyPath: lane.storage])) { ids in
-                tab[keyPath: lane.storage].append(contentsOf: ids)
+    }
+}
+
+private enum TileLane: String {
+    case controls, badges
+}
+
+private struct SectionEditor: View {
+    @Binding var section: DashboardSection
+    let tabs: [DashboardTab]
+    let model: HomeModel
+    @State private var picker: PickerRoute?
+
+    private enum PickerRoute: Hashable, Identifiable {
+        case entities(TileLane), link
+        var id: Self { self }
+    }
+
+    var body: some View {
+        List {
+            Section("Heading") {
+                TextField("Section heading", text: $section.name)
+                    .accessibilityIdentifier("section-heading")
+            }
+            Section("Badges") {
+                ForEach(section.badges, id: \.self) { id in
+                    Label(model.entities[id]?.name ?? id, systemImage: model.entities[id]?.badgeSymbol ?? "questionmark.circle")
+                }
+                .onMove { section.badges.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { section.badges.remove(atOffsets: $0) }
+                Button("Add badges", systemImage: "plus") { picker = .entities(.badges) }
+            }
+            Section("Tiles") {
+                ForEach(section.tiles) { tile in
+                    switch tile {
+                    case let .entity(id):
+                        Label(model.entities[id]?.name ?? id, systemImage: model.entities[id]?.kind.symbol ?? "questionmark.circle")
+                    case let .link(destination):
+                        if let target = destination.describe(in: tabs) {
+                            Label(target.title, systemImage: "arrow.up.right")
+                        }
+                    }
+                }
+                .onMove { section.tiles.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { section.tiles.remove(atOffsets: $0) }
+                Button("Add controls", systemImage: "plus") { picker = .entities(.controls) }
+                Button("Add link", systemImage: "arrow.up.right") { picker = .link }
+            }
+        }
+        .navigationTitle("Edit section")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .primaryAction) { EditButton() } }
+        .sheet(item: $picker) { picker in
+            switch picker {
+            case .entities(.controls):
+                EntityPicker(model: model, lane: .controls, excluded: section.entityIDs) { ids in
+                    section.tiles.append(contentsOf: ids.map(DashboardTile.entity))
+                }
+            case .entities(.badges):
+                EntityPicker(model: model, lane: .badges, excluded: Set(section.badges)) { ids in
+                    section.badges.append(contentsOf: ids)
+                }
+            case .link:
+                LinkDestinationPicker(tabs: tabs, source: section.id, existing: Set(section.tiles)) {
+                    section.tiles.append(.link($0))
+                }
+            }
+        }
+    }
+}
+
+private struct LinkDestinationPicker: View {
+    let tabs: [DashboardTab]
+    let source: DashboardSection.ID
+    let existing: Set<DashboardTile>
+    let select: (DashboardDestination) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(tabs) { tab in
+                    Section(tab.name) {
+                        destination("Open \(tab.name) tab", symbol: tab.icon, target: DashboardDestination(tabID: tab.id))
+                        ForEach(tab.sections.filter { $0.id != source }) { section in
+                            destination(section.name, symbol: "rectangle.grid.1x2",
+                                        target: DashboardDestination(tabID: tab.id, sectionID: section.id))
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Link to")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
             }
         }
     }
 
-    private func tiles(_ lane: TileLane) -> some View {
-        Section(lane.title) {
-            ForEach(tab[keyPath: lane.storage], id: \.self) { id in
-                let entity = model.entities[id]
-                Label(entity?.name ?? id, systemImage: entity.map { lane == .badges ? $0.badgeSymbol : $0.kind.symbol } ?? "questionmark.circle")
-            }
-            .onMove { tab[keyPath: lane.storage].move(fromOffsets: $0, toOffset: $1) }
-            .onDelete { tab[keyPath: lane.storage].remove(atOffsets: $0) }
-            Button("Add \(lane.rawValue)", systemImage: "plus") { picker = lane }
+    private func destination(_ title: String, symbol: String, target: DashboardDestination) -> some View {
+        Button(title, systemImage: symbol) {
+            select(target)
+            dismiss()
         }
+        .disabled(existing.contains(.link(target)))
     }
 }
 

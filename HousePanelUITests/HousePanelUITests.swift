@@ -22,9 +22,10 @@ final class HousePanelUITests: XCTestCase {
         app.terminate()
         server.expireAccessToken()
         app.launch()
-        let add = app.buttons.matching(NSPredicate(format: "label == %@", "Add controls or badges")).firstMatch
+        let add = app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 6))
         add.tap()
+        press("edit-section-Accessories", in: app)
         app.buttons["Add controls"].tap()
         XCTAssertTrue(app.buttons["pick-light.desk"].waitForExistence(timeout: 8))
         XCTAssertEqual(server.oauth.refreshes, 1)
@@ -78,10 +79,18 @@ final class HousePanelUITests: XCTestCase {
         XCTAssertTrue(tabName.waitForExistence(timeout: 4))
         tabName.tap()
         tabName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "New tab".count) + "Studio")
+        press("tab-icon", in: app)
+        let symbolSearch = app.searchFields.firstMatch
+        reveal(symbolSearch, in: app)
+        symbolSearch.tap()
+        symbolSearch.typeText("airplane")
+        press("symbol-airplane", in: app)
+        press("use-symbol", in: app)
+        press("edit-section-Accessories", in: app)
         app.buttons["Add controls"].tap()
         let garage = app.buttons["pick-cover.garage"]
         XCTAssertFalse(garage.exists)
-        for id in ["light.desk", "switch.fan", "vacuum.rover", "cover.roller", "switch.unavailable"] {
+        for id in ["light.desk", "switch.fan", "vacuum.rover", "cover.roller", "switch.unavailable", "vacuum.basic"] {
             let row = app.buttons["pick-\(id)"]
             reveal(row, in: app)
             row.tap()
@@ -94,6 +103,14 @@ final class HousePanelUITests: XCTestCase {
         reveal(reading, in: app)
         reading.tap()
         app.buttons["add-selected"].tap()
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        press("Add section", in: app)
+        let heading = app.textFields["section-heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 4))
+        heading.tap()
+        heading.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "New section".count) + "Cleaning")
+        press("Add link", in: app)
+        press("Open Home tab", in: app)
         app.buttons["save-dashboard"].tap()
 
         XCTAssertTrue(app.tabBars.buttons["Studio"].waitForExistence(timeout: 4))
@@ -114,6 +131,16 @@ final class HousePanelUITests: XCTestCase {
         press("return_to_base-vacuum.rover", in: app)
         assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Returning")
         XCTAssertFalse(app.buttons["stop-vacuum.rover"].exists)
+        server.failNextRoomLookup()
+        press("clean-rooms-vacuum.rover", in: app)
+        press("retry-vacuum-rooms", in: app)
+        press("vacuum-room-kitchen", in: app)
+        XCTAssertFalse(app.buttons["vacuum-room-garage"].exists)
+        XCTAssertFalse(app.buttons["vacuum-room-removed"].exists)
+        press("vacuum-room-living_room", in: app)
+        press("start-room-cleaning-vacuum.rover", in: app)
+        assertLabel(app.staticTexts["detail-state-vacuum.rover"], "Cleaning")
+        XCTAssertEqual(server.roomCleaningRequests, [["kitchen", "living_room"]])
         press("close-accessory", in: app)
 
         press("accessory-cover.roller", in: app)
@@ -122,14 +149,26 @@ final class HousePanelUITests: XCTestCase {
         adjust("position-cover.roller", to: 0.25, in: app)
         attachScreenshot(of: app, named: "Shade controls")
         press("close-accessory", in: app)
+        press("accessory-vacuum.basic", in: app)
+        XCTAssertFalse(app.buttons["clean-rooms-vacuum.basic"].exists)
+        press("close-accessory", in: app)
 
         let unavailable = app.buttons["power-switch.unavailable"]
         XCTAssertTrue(unavailable.exists)
         XCTAssertFalse(unavailable.isEnabled)
 
-        app.tabBars.buttons["Home"].tap()
-        XCTAssertTrue(app.staticTexts["Make this tab yours"].exists)
-        app.tabBars.buttons["Studio"].tap()
+        XCTAssertTrue(app.staticTexts["Accessories"].exists)
+        XCTAssertTrue(app.staticTexts["Cleaning"].exists)
+        press("Open Home", in: app)
+        XCTAssertTrue(app.staticTexts["Make this tab yours"].waitForExistence(timeout: 4))
+        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        press("edit-section-Accessories", in: app)
+        press("Add link", in: app)
+        press("Cleaning", in: app)
+        app.buttons["save-dashboard"].tap()
+        press("Open Cleaning", in: app)
+        XCTAssertTrue(app.buttons["Open Home"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.tabBars.buttons["Studio"].isSelected)
         app.terminate()
         app.launch()
         assertLabel(app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch, "21.5")

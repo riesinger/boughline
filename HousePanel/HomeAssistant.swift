@@ -47,6 +47,7 @@ enum ServerAddress {
 enum HomeAssistantError: LocalizedError {
     case invalidAddress, httpsRequired, missingToken, invalidAccessToken, unauthorized, redirect, unexpectedResponse
     case oauthUnsupported, invalidCallback, signInRejected, signInRequired
+    case roomLookupFailed
     case server(Int), keychain(OSStatus)
 
     var errorDescription: String? {
@@ -61,6 +62,7 @@ enum HomeAssistantError: LocalizedError {
         case .signInRequired: "Your Home Assistant session has ended. Sign in again to control your devices."
         case .redirect: "The server redirected the request. Enter the final Home Assistant URL and try again."
         case .unexpectedResponse: "The server didn't return Home Assistant data. Check the URL."
+        case .roomLookupFailed: "Home Assistant couldn’t read the vacuum’s room mapping."
         case let .server(status): "Home Assistant returned HTTP \(status). Check the server address and try again."
         case let .keychain(status): "Couldn't access the saved connection in Keychain (\(status))."
         }
@@ -142,6 +144,10 @@ enum HomeAssistantHTTP {
         config.urlCache = nil
         return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }()
+
+    static func webSocket(at url: URL) -> URLSessionWebSocketTask {
+        session.webSocketTask(with: url)
+    }
 
     static func send(_ request: URLRequest) async throws -> (Data, Int) {
         let (data, response) = try await session.data(for: request)
