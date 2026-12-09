@@ -13,6 +13,7 @@ final class HomeModel {
     private(set) var layoutRevision = 0
     private(set) var link: Link = .checking
     private(set) var pending: Set<String> = []
+    private(set) var serviceCatalog: EntityServiceCatalog?
     private(set) var isTurningOffAllLights = false
     private(set) var sessionID = UUID()
     private(set) var startupError: String?
@@ -22,6 +23,8 @@ final class HomeModel {
     private var tokenRefresh: Task<ServerCredentials, Error>?
     private var refreshID: UUID?
     private var commandRevision = 0
+    @ObservationIgnored private var serviceCatalogTask: Task<Void, Error>?
+    @ObservationIgnored private var serviceCatalogLoadedAt: ContinuousClock.Instant?
 
     init() {
         do {
@@ -93,6 +96,7 @@ final class HomeModel {
         let previous = credentials
         try CredentialStore.remove()
         sessionID = UUID()
+        resetServiceCatalog()
         credentials = nil
         startupError = nil
         server = nil
@@ -114,6 +118,7 @@ final class HomeModel {
 
     private func activate(_ credentials: ServerCredentials) {
         sessionID = UUID()
+        resetServiceCatalog()
         self.credentials = credentials
         tokenRefresh?.cancel()
         tokenRefresh = nil
@@ -125,6 +130,30 @@ final class HomeModel {
         let data = UserDefaults.standard.data(forKey: dashboardKey(credentials.url))
         let saved = data.flatMap { try? JSONDecoder().decode(Dashboard.self, from: $0) }
         dashboard = if let saved, !saved.tabs.isEmpty { saved } else { Dashboard() }
+    }
+
+    private func resetServiceCatalog() {
+        serviceCatalogTask?.cancel()
+        serviceCatalogTask = nil
+        serviceCatalogLoadedAt = nil
+        serviceCatalog = nil
+    }
+
+    func loadServiceCatalog() async throws {
+        guard credentials != nil else { return }
+        if let serviceCatalogLoadedAt, ContinuousClock.now - serviceCatalogLoadedAt < .seconds(300) { return }
+        if let serviceCatalogTask { return try await serviceCatalogTask.value }
+
+        let session = sessionID
+        let task = Task {
+            defer { if session == sessionID { serviceCatalogTask = nil } }
+            let catalog = try await withClient { try await $0.services() }
+            guard session == sessionID, !Task.isCancelled else { return }
+            serviceCatalog = catalog
+            serviceCatalogLoadedAt = .now
+        }
+        serviceCatalogTask = task
+        try await task.value
     }
 
     private func replaceEntities(with states: [Entity]) {
@@ -158,12 +187,30 @@ final class HomeModel {
     }
 
     func send(_ action: DeviceAction, to id: Entity.ID) async {
-        guard let entity = entities[id], isOnline, entity.isAvailable,
-              !isCommandPending(for: id) else { return }
+        guard let entity = entities[id], entity.isAvailable else { return }
+        await runEntityCommand(for: entity) { try await $0.send(action, to: entity) }
+    }
+
+    func sendService(_ service: String, to id: Entity.ID, values: [String: String] = [:]) async throws -> Bool {
+        // A button or scene that has never been used can legitimately have an unknown state.
+        guard let entity = entities[id], isOnline, entity.state != "unavailable",
+              !isCommandPending(for: id) else { return false }
+        guard let action = serviceCatalog?.action(service, for: entity) else {
+            throw HomeAssistantError.actionUnavailable
+        }
+        let call = try action.call(values: values)
+        return await runEntityCommand(for: entity) { try await $0.send(call) }
+    }
+
+    @discardableResult
+    private func runEntityCommand(for entity: Entity,
+                                  _ operation: (HomeAssistantClient) async throws -> [Entity]) async -> Bool {
+        let id = entity.id
+        guard isOnline, !isCommandPending(for: id) else { return false }
         pending.insert(id)
         let session = sessionID
         defer { if session == sessionID { pending.remove(id) } }
-        await runCommand(named: entity.name, session: session) { try await $0.send(action, to: entity) }
+        return await runCommand(named: entity.name, session: session, operation)
     }
 
     func turnOffAllLights() async {
@@ -176,19 +223,21 @@ final class HomeModel {
         }
     }
 
+    @discardableResult
     private func runCommand(named name: String, session: UUID,
-                            _ operation: (HomeAssistantClient) async throws -> [Entity]) async {
+                            _ operation: (HomeAssistantClient) async throws -> [Entity]) async -> Bool {
         do {
             let changed = try await withClient(operation)
-            guard session == sessionID else { return }
+            guard session == sessionID else { return false }
             commandRevision += 1
             for state in changed { entities[state.id] = state }
             link = .online
+            return true
         } catch {
-            guard session == sessionID else { return }
-            if needsSignIn { return }
+            guard session == sessionID, !needsSignIn else { return false }
             commandError = String(localized: "\(name): \(error.localizedDescription)")
             await refresh()
+            return false
         }
     }
 
@@ -228,6 +277,7 @@ final class HomeModel {
                 guard session == sessionID else { throw CancellationError() }
                 try CredentialStore.remove()
                 credentials = nil
+                resetServiceCatalog()
                 let error = HomeAssistantError.signInRequired
                 link = .offline(error.localizedDescription)
                 throw error

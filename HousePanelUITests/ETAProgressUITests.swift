@@ -13,7 +13,7 @@ extension HousePanelUITests {
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
         dismissPasswordPrompt(in: app)
 
-        press("Add sections or tiles", in: app)
+        editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Add progress tile", in: app)
         press("Time remaining", in: app)

@@ -139,6 +139,8 @@ struct AccessoryDetail: View {
     let id: Entity.ID
     let name: String?
     var modeEntityID: Entity.ID? = nil
+    var showsMoreActions = false
+    @State private var serviceCatalogError: String? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
 
@@ -151,6 +153,9 @@ struct AccessoryDetail: View {
                 } else {
                     ContentUnavailableView("Entity not found", systemImage: "questionmark.circle")
                 }
+            }
+            .task(id: model.isOnline ? model.sessionID : nil) {
+                if showsMoreActions, model.isOnline { await loadServiceCatalog() }
             }
             .navigationTitle(name ?? entity?.name ?? id)
             .navigationBarTitleDisplayMode(.inline)
@@ -235,6 +240,22 @@ struct AccessoryDetail: View {
             if entity.kind == .vacuum {
                 VacuumModeControls(model: model, vacuum: entity, modeEntityID: modeEntityID)
             }
+            if showsMoreActions {
+                EntityServiceActions(model: model, entity: entity, curatedServices: Set(actions.map(\.service)))
+                if let serviceCatalogError {
+                    VStack(spacing: 8) {
+                        Text("Couldn’t load Home Assistant actions.")
+                            .font(.subheadline)
+                        Text(serviceCatalogError)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("Retry") { Task { await loadServiceCatalog() } }
+                            .buttonStyle(.glass)
+                            .disabled(!model.isOnline)
+                    }
+                    .multilineTextAlignment(.center)
+                }
+            }
         }
         .frame(maxWidth: 480)
         .padding(.horizontal, 24)
@@ -255,6 +276,17 @@ struct AccessoryDetail: View {
         .buttonStyle(.glass)
         .controlSize(.large)
         .accessibilityIdentifier("\(action.service)-\(id)")
+    }
+
+    private func loadServiceCatalog() async {
+        let session = model.sessionID
+        serviceCatalogError = nil
+        do {
+            try await model.loadServiceCatalog()
+        } catch {
+            guard !Task.isCancelled, session == model.sessionID, !model.needsSignIn else { return }
+            serviceCatalogError = error.localizedDescription
+        }
     }
 
     private func send(_ action: DeviceAction) {

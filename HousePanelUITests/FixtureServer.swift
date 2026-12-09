@@ -38,6 +38,7 @@ final class FixtureServer: Sendable {
                 "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 5000])
             add("switch.fan", "Desk fan", "off")
             add("switch.unavailable", "Unplugged fan", "unavailable")
+            add("fan.tower", "Tower fan", "off", ["supported_features": 49])
             add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 16 + 32 + 16384,
                 "fan_speed": "Quiet", "fan_speed_list": ["Quiet", "Turbo+"]])
             add("vacuum.basic", "Basic vacuum", "docked", ["supported_features": 8192])
@@ -164,6 +165,17 @@ final class FixtureServer: Sendable {
         } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/states" {
             status = "200 OK"
             reply = Array(state.entities.values)
+        } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/services" {
+            status = "200 OK"
+            func service(requiring feature: Int, fields: [String: Any] = [:]) -> [String: Any] {
+                let entity: [String: Any] = ["domain": ["fan"], "supported_features": [feature]]
+                return ["fields": fields, "target": ["entity": [entity]]]
+            }
+            let percentage: [String: Any] = ["required": true, "selector": ["number": ["min": 0, "max": 100]]]
+            reply = [["domain": "fan", "services": [
+                "turn_on": service(requiring: 32), "turn_off": service(requiring: 16),
+                "oscillate": service(requiring: 2), "set_percentage": service(requiring: 1, fields: ["percentage": percentage])
+            ]]]
         } else if request.count >= 2, request[0] == "POST", request[1].hasPrefix("\(basePath)/api/services/"),
                   let data = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             let action = String(request[1].dropFirst(basePath.count + "/api/services/".count))
@@ -396,6 +408,12 @@ final class FixtureServer: Sendable {
         switch (id, action) {
         case ("switch.fan", "switch/turn_on"): entity["state"] = "on"
         case ("switch.fan", "switch/turn_off"): entity["state"] = "off"
+        case ("fan.tower", "fan/turn_on"): entity["state"] = "on"
+        case ("fan.tower", "fan/turn_off"): entity["state"] = "off"
+        case ("fan.tower", "fan/set_percentage"):
+            guard let percentage = data["percentage"] as? Int, (0...100).contains(percentage) else { return nil }
+            attributes["percentage"] = percentage
+            entity["state"] = percentage == 0 ? "off" : "on"
         case ("light.desk", "light/turn_on"):
             entity["state"] = "on"
             let percent = data["brightness_pct"] as? Int ?? 40

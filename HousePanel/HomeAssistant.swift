@@ -48,6 +48,7 @@ enum HomeAssistantError: LocalizedError {
     case invalidAddress, httpsRequired, missingToken, invalidAccessToken, unauthorized, redirect, unexpectedResponse
     case oauthUnsupported, invalidCallback, signInRejected, signInRequired
     case roomLookupFailed
+    case actionUnavailable, invalidActionParameters, actionParameterRequired(String), invalidActionJSON(String)
     case server(Int), keychain(OSStatus)
 
     var errorDescription: String? {
@@ -63,6 +64,10 @@ enum HomeAssistantError: LocalizedError {
         case .redirect: String(localized: "The server redirected the request. Enter the final Home Assistant URL and try again.")
         case .unexpectedResponse: String(localized: "The server didn't return Home Assistant data. Check the URL.")
         case .roomLookupFailed: String(localized: "Home Assistant couldn’t read the vacuum’s room mapping.")
+        case .actionUnavailable: String(localized: "This action is no longer available for this entity.")
+        case .invalidActionParameters: String(localized: "Parameters can’t select a different target.")
+        case let .actionParameterRequired(field): String(localized: "Enter a value for \(field).")
+        case let .invalidActionJSON(field): String(localized: "Enter a valid JSON value for \(field).")
         case let .server(status): String(localized: "Home Assistant returned HTTP \(status). Check the server address and try again.")
         case let .keychain(status): String(localized: "Couldn't access the saved connection in Keychain (\(status)).")
         }
@@ -109,22 +114,37 @@ struct HomeAssistantClient: Sendable {
     let credentials: ServerCredentials
 
     func states() async throws -> [Entity] {
-        try await request(path: ["api", "states"])
+        try await changedStates(path: ["api", "states"])
+    }
+
+    func services() async throws -> EntityServiceCatalog {
+        let data = try await request(path: ["api", "services"])
+        return try EntityServiceCatalog(data: data)
+    }
+
+    func send(_ call: EntityServiceCall) async throws -> [Entity] {
+        try await changedStates(path: ["api", "services", call.domain, call.service], body: call.body)
     }
 
     func send(_ action: DeviceAction, to entity: Entity) async throws -> [Entity] {
         var body: [String: Any] = ["entity_id": entity.id]
         if let (key, value) = action.parameter { body[key] = value }
-        return try await request(path: ["api", "services", entity.domain, action.service],
-                                 body: JSONSerialization.data(withJSONObject: body))
+        return try await changedStates(path: ["api", "services", entity.domain, action.service],
+                                       body: JSONSerialization.data(withJSONObject: body))
     }
 
     func turnOffAllLights() async throws -> [Entity] {
-        try await request(path: ["api", "services", "light", "turn_off"],
-                          body: JSONSerialization.data(withJSONObject: ["entity_id": "all"]))
+        try await changedStates(path: ["api", "services", "light", "turn_off"],
+                                body: JSONSerialization.data(withJSONObject: ["entity_id": "all"]))
     }
 
-    private func request(path: [String], body: Data? = nil) async throws -> [Entity] {
+    private func changedStates(path: [String], body: Data? = nil) async throws -> [Entity] {
+        let data = try await request(path: path, body: body)
+        do { return try JSONDecoder().decode([Entity].self, from: data) }
+        catch { throw HomeAssistantError.unexpectedResponse }
+    }
+
+    private func request(path: [String], body: Data? = nil) async throws -> Data {
         let url = path.reduce(credentials.url) { $0.appending(path: $1, directoryHint: .notDirectory) }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
@@ -136,8 +156,7 @@ struct HomeAssistantClient: Sendable {
         }
         let (data, status) = try await HomeAssistantHTTP.send(request)
         try HomeAssistantHTTP.check(status)
-        do { return try JSONDecoder().decode([Entity].self, from: data) }
-        catch { throw HomeAssistantError.unexpectedResponse }
+        return data
     }
 }
 

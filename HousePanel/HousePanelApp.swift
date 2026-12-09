@@ -16,9 +16,16 @@ private struct DashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var sheet: Sheet?
     @State private var jump: DashboardJump?
+    @State private var isSearchTabSelected = false
+
+    private enum RootTab: Hashable {
+        case dashboard(DashboardTab.ID)
+        case search
+    }
 
     private enum Sheet: Hashable, Identifiable {
-        case connection, editor, editTab(DashboardTab.ID), accessory(Entity.ID, name: String?, modeEntityID: Entity.ID?)
+        case connection, editor, editTab(DashboardTab.ID)
+        case accessory(Entity.ID, name: String?, modeEntityID: Entity.ID?, showsMoreActions: Bool)
         var id: Self { self }
     }
 
@@ -47,14 +54,17 @@ private struct DashboardView: View {
         .onChange(of: model.needsSignIn) { _, expired in
             if expired, sheet == nil { sheet = .connection }
         }
-        .onChange(of: model.sessionID) { jump = nil }
+        .onChange(of: model.sessionID) {
+            jump = nil
+            isSearchTabSelected = false
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .connection: ConnectionView(model: model)
             case .editor: DashboardEditor(model: model)
             case let .editTab(id): DashboardEditor(model: model, startTab: id)
-            case let .accessory(id, name, modeEntityID):
-                AccessoryDetail(model: model, id: id, name: name, modeEntityID: modeEntityID)
+            case let .accessory(id, name, modeEntityID, showsMoreActions):
+                AccessoryDetail(model: model, id: id, name: name, modeEntityID: modeEntityID, showsMoreActions: showsMoreActions)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .commandErrorAlert(model)
@@ -64,32 +74,36 @@ private struct DashboardView: View {
     }
 
     private func tabs(selected: DashboardTab.ID) -> some View {
-        TabView(selection: Binding(
-            get: { selected },
-            set: { id in
-                if model.dashboard.selectedTab?.id != id { jump = nil }
-                model.select(id)
+        TabView(selection: Binding<RootTab>(
+            get: { isSearchTabSelected ? .search : .dashboard(selected) },
+            set: { tab in
+                switch tab {
+                case .search:
+                    isSearchTabSelected = true
+                    jump = nil
+                case let .dashboard(id):
+                    isSearchTabSelected = false
+                    if model.dashboard.selectedTab?.id != id { jump = nil }
+                    model.select(id)
+                }
             }
         )) {
             ForEach(model.dashboard.tabs) { tab in
-                Tab(tab.name, systemImage: tab.icon, value: tab.id) {
+                Tab(tab.name, systemImage: tab.icon, value: RootTab.dashboard(tab.id)) {
                     NavigationStack {
                         DashboardPage(model: model, tabID: tab.id, jump: $jump) {
                             sheet = .editTab(tab.id)
                         } showAccessory: { id, name, modeEntityID in
-                            sheet = .accessory(id, name: name, modeEntityID: modeEntityID)
+                            sheet = .accessory(id, name: name, modeEntityID: modeEntityID, showsMoreActions: false)
                         } openLink: { destination in
                             jump = DashboardJump(destination: destination)
                             model.select(destination.tabID)
                         }
                         .navigationBarTitleDisplayMode(.large)
                         .toolbar {
-                            ToolbarItemGroup(placement: .topBarTrailing) {
-                                Button("Add sections or tiles", systemImage: "plus") {
-                                    sheet = .editTab(tab.id)
-                                }
-                                .labelStyle(.iconOnly)
+                            ToolbarItem(placement: .topBarTrailing) {
                                 Menu {
+                                    Button("Edit this tab", systemImage: "square.and.pencil") { sheet = .editTab(tab.id) }
                                     Button("Edit dashboard", systemImage: "square.grid.2x2") { sheet = .editor }
                                     Button("Connection settings", systemImage: "gearshape") { sheet = .connection }
                                 } label: {
@@ -101,8 +115,14 @@ private struct DashboardView: View {
                     }
                 }
             }
+            Tab(value: RootTab.search, role: .search) {
+                EntitySearchView(model: model) { id in
+                    sheet = .accessory(id, name: nil, modeEntityID: nil, showsMoreActions: true)
+                }
+            }
         }
         .tabViewStyle(.tabBarOnly)
+        .tabViewSearchActivation(.searchTabSelection)
         // Native tabs retain their page hosts. Recreate them after a layout commit, not a state refresh.
         .id(TabViewIdentity(session: model.sessionID, layout: model.layoutRevision))
     }

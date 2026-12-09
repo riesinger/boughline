@@ -22,9 +22,7 @@ final class HousePanelUITests: XCTestCase {
         app.terminate()
         server.expireAccessToken()
         app.launch()
-        let add = app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 6))
-        add.tap()
+        editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         app.buttons["Add controls"].tap()
         XCTAssertTrue(app.buttons["pick-light.desk"].waitForExistence(timeout: 8))
@@ -161,7 +159,7 @@ final class HousePanelUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Cleaning"].exists)
         press("Open Home", in: app)
         XCTAssertTrue(app.staticTexts["Make this tab yours"].waitForExistence(timeout: 4))
-        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Add link", in: app)
         press("Cleaning", in: app)
@@ -341,7 +339,7 @@ final class HousePanelUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Home"].isSelected)
 
         press("Studio", in: app)
-        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Edit tile: Saugroboter", in: app)
         let field = app.textFields["tile-name"]
@@ -371,7 +369,7 @@ final class HousePanelUITests: XCTestCase {
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
         dismissPasswordPrompt(in: app)
-        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Add controls", in: app)
         press("pick-light.accent", in: app)
@@ -421,7 +419,7 @@ final class HousePanelUITests: XCTestCase {
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
         dismissPasswordPrompt(in: app)
-        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        editCurrentTab(in: app)
         press("Add lights overview", in: app)
         press("edit-section-Accessories", in: app)
         press("Add progress tile", in: app)
@@ -495,7 +493,7 @@ final class HousePanelUITests: XCTestCase {
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
         dismissPasswordPrompt(in: app)
-        app.buttons.matching(NSPredicate(format: "label == %@", "Add sections or tiles")).firstMatch.tap()
+        editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Add controls", in: app)
         press("pick-vacuum.rover", in: app)
@@ -519,7 +517,7 @@ final class HousePanelUITests: XCTestCase {
         XCTAssertEqual(server.vacuumFanSpeedRequests, ["Turbo+"])
         press("close-accessory", in: app)
 
-        press("Add sections or tiles", in: app)
+        editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Edit tile: Rover", in: app)
         press("vacuum-mode-source", in: app)
@@ -542,6 +540,76 @@ final class HousePanelUITests: XCTestCase {
         press("accessory-vacuum.rover", in: app)
         assertValue(linkedMode, contains: "Mop & Vacuum")
         assertValue(nativeMode, contains: "Turbo+")
+    }
+
+    @MainActor
+    func testSearchControlsUnpinnedEntitiesAndShowsReadOnlyStates() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        fillConnection(app, address: server.address, token: FixtureServer.token)
+        app.buttons["Connect"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
+        dismissPasswordPrompt(in: app)
+        XCTAssertFalse(app.buttons["accessory-light.desk"].exists)
+
+        app.tabBars.buttons["Search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["search-entity-light.accent"].waitForExistence(timeout: 4))
+
+        field.tap()
+        field.typeText("DESK LAMP")
+        let light = app.buttons["search-entity-light.desk"]
+        assertLabel(light, "Desk lamp")
+        assertValue(light, contains: "light.desk")
+        assertValue(light, contains: "Off")
+        attachScreenshot(of: app, named: "Bottom entity search")
+        light.tap()
+        assertLabel(app.staticTexts["detail-state-light.desk"], "Off")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.sliders["brightness-light.desk"].exists)
+        press("turn_on-light.desk", in: app)
+        assertLabel(app.staticTexts["detail-state-light.desk"], "On")
+        XCTAssertEqual(server.entityState("light.desk"), "on")
+        press("close-accessory", in: app)
+        assertValue(field, contains: "DESK LAMP")
+        assertValue(light, contains: "On")
+
+        field.tap()
+        field.buttons["Clear text"].tap()
+        field.typeText("sensor.room_temperature")
+        let sensor = app.buttons["search-entity-sensor.room_temperature"]
+        assertLabel(sensor, "Room temperature")
+        assertValue(sensor, contains: "21.5")
+        sensor.tap()
+        assertLabel(app.staticTexts["detail-state-sensor.room_temperature"], "21.5")
+        XCTAssertFalse(app.descendants(matching: .any)["entity-actions-sensor.room_temperature"].firstMatch.exists)
+        press("close-accessory", in: app)
+
+        field.tap()
+        field.buttons["Clear text"].tap()
+        field.typeText("fan.tower")
+        press("search-entity-fan.tower", in: app)
+        assertLabel(app.staticTexts["detail-state-fan.tower"], "Off")
+        press("service-fan.turn_on-fan.tower", in: app)
+        assertLabel(app.staticTexts["detail-state-fan.tower"], "On")
+        XCTAssertEqual(server.entityState("fan.tower"), "on")
+        press("service-fan.turn_off-fan.tower", in: app)
+        assertLabel(app.staticTexts["detail-state-fan.tower"], "Off")
+        XCTAssertEqual(server.entityState("fan.tower"), "off")
+        XCTAssertFalse(app.buttons["service-fan.oscillate-fan.tower"].exists)
+        press("service-fan.set_percentage-fan.tower", in: app)
+        let percentage = app.descendants(matching: .any)["service-parameter-percentage"].firstMatch
+        XCTAssertTrue(percentage.waitForExistence(timeout: 4))
+        percentage.tap()
+        percentage.typeText("35")
+        press("Run action", in: app)
+        assertLabel(app.staticTexts["detail-state-fan.tower"], "On")
+        XCTAssertEqual(server.entityState("fan.tower"), "on")
+        press("close-accessory", in: app)
     }
 
     @MainActor
@@ -634,6 +702,12 @@ final class HousePanelUITests: XCTestCase {
     }
 
     @MainActor
+    func editCurrentTab(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        press("Dashboard options", in: app, file: file, line: line)
+        press("Edit this tab", in: app, file: file, line: line)
+    }
+
+    @MainActor
     private func adjust(_ id: String, to position: CGFloat, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let slider = app.sliders[id]
         reveal(slider, in: app, file: file, line: line)
@@ -657,7 +731,7 @@ final class HousePanelUITests: XCTestCase {
 
     @MainActor
     func assertValue(_ element: XCUIElement, contains text: String,
-                             file: StaticString = #filePath, line: UInt = #line) {
+                     file: StaticString = #filePath, line: UInt = #line) {
         let predicate = NSPredicate(format: "exists == true AND value CONTAINS %@", text)
         let done = XCTNSPredicateExpectation(predicate: predicate, object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 6), .completed, element.debugDescription, file: file, line: line)
