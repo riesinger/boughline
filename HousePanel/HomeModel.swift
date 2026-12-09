@@ -300,6 +300,16 @@ final class HomeModel {
     func updateDashboard(_ newValue: Dashboard) {
         guard !newValue.tabs.isEmpty else { return }
         dashboard = newValue
+        commitLayoutChange()
+    }
+
+    func addEntity(_ id: Entity.ID, as placement: DashboardEntityPlacement, to destination: DashboardDestination) -> Bool {
+        guard dashboard.addEntity(id, as: placement, to: destination) else { return false }
+        commitLayoutChange()
+        return true
+    }
+
+    private func commitLayoutChange() {
         dashboard.selection = dashboard.selectedTab?.id
         layoutRevision += 1
         saveDashboard()

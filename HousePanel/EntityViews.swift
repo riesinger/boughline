@@ -139,7 +139,7 @@ struct AccessoryDetail: View {
     let id: Entity.ID
     let name: String?
     var modeEntityID: Entity.ID? = nil
-    var showsMoreActions = false
+    var addToDashboard: ((DashboardDestination, DashboardEntityPlacement) -> Void)? = nil
     @State private var serviceCatalogError: String? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -155,7 +155,7 @@ struct AccessoryDetail: View {
                 }
             }
             .task(id: model.isOnline ? model.sessionID : nil) {
-                if showsMoreActions, model.isOnline { await loadServiceCatalog() }
+                if model.isOnline, addToDashboard != nil || entity?.kind == .information { await loadServiceCatalog() }
             }
             .navigationTitle(name ?? entity?.name ?? id)
             .navigationBarTitleDisplayMode(.inline)
@@ -166,6 +166,17 @@ struct AccessoryDetail: View {
                             .labelStyle(.iconOnly)
                     }
                     .accessibilityIdentifier("close-accessory")
+                }
+                if let entity, let addToDashboard {
+                    ToolbarItem(placement: .primaryAction) {
+                        NavigationLink {
+                            AddToDashboardView(model: model, entity: entity, add: addToDashboard)
+                        } label: {
+                            Label("Add to dashboard", systemImage: "plus")
+                                .labelStyle(.iconOnly)
+                        }
+                        .accessibilityIdentifier("add-to-dashboard")
+                    }
                 }
             }
         }
@@ -240,7 +251,7 @@ struct AccessoryDetail: View {
             if entity.kind == .vacuum {
                 VacuumModeControls(model: model, vacuum: entity, modeEntityID: modeEntityID)
             }
-            if showsMoreActions {
+            if addToDashboard != nil || entity.kind == .information {
                 EntityServiceActions(model: model, entity: entity, curatedServices: Set(actions.map(\.service)))
                 if let serviceCatalogError {
                     VStack(spacing: 8) {

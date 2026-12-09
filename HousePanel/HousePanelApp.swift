@@ -17,6 +17,7 @@ private struct DashboardView: View {
     @State private var sheet: Sheet?
     @State private var jump: DashboardJump?
     @State private var isSearchTabSelected = false
+    @State private var pendingPlacement: (id: Entity.ID, placement: DashboardEntityPlacement, destination: DashboardDestination)?
 
     private enum RootTab: Hashable {
         case dashboard(DashboardTab.ID)
@@ -25,7 +26,7 @@ private struct DashboardView: View {
 
     private enum Sheet: Hashable, Identifiable {
         case connection, editor, editTab(DashboardTab.ID)
-        case accessory(Entity.ID, name: String?, modeEntityID: Entity.ID?, showsMoreActions: Bool)
+        case accessory(Entity.ID, name: String?, modeEntityID: Entity.ID?, fromSearch: Bool)
         var id: Self { self }
     }
 
@@ -57,14 +58,19 @@ private struct DashboardView: View {
         .onChange(of: model.sessionID) {
             jump = nil
             isSearchTabSelected = false
+            pendingPlacement = nil
         }
-        .sheet(item: $sheet) { sheet in
-            switch sheet {
+        .sheet(item: $sheet, onDismiss: placePendingEntity) { route in
+            switch route {
             case .connection: ConnectionView(model: model)
             case .editor: DashboardEditor(model: model)
             case let .editTab(id): DashboardEditor(model: model, startTab: id)
-            case let .accessory(id, name, modeEntityID, showsMoreActions):
-                AccessoryDetail(model: model, id: id, name: name, modeEntityID: modeEntityID, showsMoreActions: showsMoreActions)
+            case let .accessory(id, name, modeEntityID, fromSearch):
+                AccessoryDetail(model: model, id: id, name: name, modeEntityID: modeEntityID,
+                                addToDashboard: fromSearch ? { destination, placement in
+                                    pendingPlacement = (id, placement, destination)
+                                    sheet = nil
+                                } : nil)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .commandErrorAlert(model)
@@ -94,7 +100,7 @@ private struct DashboardView: View {
                         DashboardPage(model: model, tabID: tab.id, jump: $jump) {
                             sheet = .editTab(tab.id)
                         } showAccessory: { id, name, modeEntityID in
-                            sheet = .accessory(id, name: name, modeEntityID: modeEntityID, showsMoreActions: false)
+                            sheet = .accessory(id, name: name, modeEntityID: modeEntityID, fromSearch: false)
                         } openLink: { destination in
                             jump = DashboardJump(destination: destination)
                             model.select(destination.tabID)
@@ -117,7 +123,7 @@ private struct DashboardView: View {
             }
             Tab(value: RootTab.search, role: .search) {
                 EntitySearchView(model: model) { id in
-                    sheet = .accessory(id, name: nil, modeEntityID: nil, showsMoreActions: true)
+                    sheet = .accessory(id, name: nil, modeEntityID: nil, fromSearch: true)
                 }
             }
         }
@@ -125,6 +131,15 @@ private struct DashboardView: View {
         .tabViewSearchActivation(.searchTabSelection)
         // Native tabs retain their page hosts. Recreate them after a layout commit, not a state refresh.
         .id(TabViewIdentity(session: model.sessionID, layout: model.layoutRevision))
+    }
+
+    private func placePendingEntity() {
+        guard let pending = pendingPlacement else { return }
+        pendingPlacement = nil
+        // A layout commit replaces the native tabs. Wait for the Search sheet to finish dismissing first.
+        guard model.addEntity(pending.id, as: pending.placement, to: pending.destination) else { return }
+        jump = DashboardJump(destination: pending.destination)
+        isSearchTabSelected = false
     }
 
     private var onboarding: some View {

@@ -6,6 +6,19 @@ struct Dashboard: Codable {
 
     var selectedTab: DashboardTab? { tabs.first { $0.id == selection } ?? tabs.first }
 
+    mutating func addEntity(_ id: String, as placement: DashboardEntityPlacement, to destination: DashboardDestination) -> Bool {
+        guard let tab = tabs.firstIndex(where: { $0.id == destination.tabID }),
+              let sectionID = destination.sectionID,
+              let section = tabs[tab].sections.firstIndex(where: { $0.id == sectionID }),
+              !tabs[tab].sections[section].contains(id, as: placement) else { return false }
+        switch placement {
+        case .control: tabs[tab].sections[section].tiles.append(.entity(id))
+        case .badge: tabs[tab].sections[section].badges.append(id)
+        }
+        selection = destination.tabID
+        return true
+    }
+
     mutating func removeDanglingLinks() {
         let destinations = Set(tabs.flatMap { tab in
             [DashboardDestination(tabID: tab.id)] + tab.sections.map { DashboardDestination(tabID: tab.id, sectionID: $0.id) }
@@ -16,6 +29,10 @@ struct Dashboard: Codable {
             }
         }
     }
+}
+
+enum DashboardEntityPlacement: Hashable {
+    case control, badge
 }
 
 enum DashboardDefaultName: String, Codable {
@@ -115,6 +132,13 @@ struct DashboardSection: Codable, Identifiable {
         Set(tiles.lazy.compactMap { tile in
             if case let .entity(id) = tile { id } else { nil }
         })
+    }
+
+    func contains(_ id: String, as placement: DashboardEntityPlacement) -> Bool {
+        switch placement {
+        case .control: tiles.contains(.entity(id))
+        case .badge: badges.contains(id)
+        }
     }
 
     mutating func removeSettings(for key: DashboardTileKey) {

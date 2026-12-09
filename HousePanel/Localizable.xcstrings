@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Add as": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Hinzufügen als" } } } },
+    "Add to dashboard": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Zum Dashboard hinzufügen" } } } },
+    "Already added": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Bereits hinzugefügt" } } } },
+    "Badge": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Kurzinfo" } } } },
+    "Control tile": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Steuerkachel" } } } },
     "Configure %@": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "%@ konfigurieren" } } } },
     "Couldn’t load Home Assistant actions.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Home Assistant-Aktionen konnten nicht geladen werden." } } } },
     "Enter a valid JSON value for %@.": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Gib einen gültigen JSON-Wert für %@ ein." } } } },
