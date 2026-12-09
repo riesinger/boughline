@@ -32,6 +32,8 @@ final class FixtureServer: Sendable {
         var failNextAllLightsOff = false
         var vacuumFanSpeedRequests: [String] = []
         var vacuumModeRequests: [String] = []
+        var activity: [String: [[String: Any]]] = [:]
+        var deniedActivity: Set<String> = []
         init() {
             add("light.desk", "Desk lamp", "off", ["supported_color_modes": ["brightness"]])
             add("light.accent", "Accent light", "off", ["supported_color_modes": ["rgb", "color_temp"],
@@ -107,6 +109,24 @@ final class FixtureServer: Sendable {
     func failNextAllLightsOff() { queue.sync { state.failNextAllLightsOff = true } }
     var vacuumFanSpeedRequests: [String] { queue.sync { state.vacuumFanSpeedRequests } }
     var vacuumModeRequests: [String] { queue.sync { state.vacuumModeRequests } }
+
+    func setActivity(_ records: [[String: Any]], for id: String) {
+        queue.sync { state.activity[id] = records }
+    }
+
+    func denyActivity(for id: String, _ shouldDeny: Bool) {
+        queue.sync {
+            if shouldDeny { state.deniedActivity.insert(id) }
+            else { state.deniedActivity.remove(id) }
+        }
+    }
+
+    func addPerson(_ name: String, userID: String) {
+        queue.sync {
+            state.entities["person.test"] = ["entity_id": "person.test", "state": "home",
+                                             "attributes": ["friendly_name": name, "user_id": userID]]
+        }
+    }
 
     func setEntityState(_ id: String, _ value: String) {
         queue.sync { state.entities[id]?["state"] = value }
@@ -288,6 +308,21 @@ final class FixtureServer: Sendable {
             let valid = token == Self.token || (token != nil && token == state.accessToken)
             sendSocket(["type": valid ? "auth_ok" : "auth_invalid", "ha_version": "2026.12.0"], on: connection,
                        next: valid ? .entityRegistry : nil, remainder: remainder)
+        case .entityRegistry where type == "logbook/get_events":
+            guard let id = request["id"] as? Int, let entities = request["entity_ids"] as? [String],
+                  entities.count == 1, let entity = entities.first, let start = request["start_time"] as? String,
+                  let from = try? Date.ISO8601FormatStyle().parse(start),
+                  abs(Date.now.timeIntervalSince(from) - 86_400) < 60 else {
+                connection.cancel()
+                return
+            }
+            if state.deniedActivity.contains(entity) {
+                sendSocket(["id": id, "type": "result", "success": false, "error": ["code": "unauthorized"]],
+                           on: connection, next: .finished, remainder: remainder)
+            } else {
+                sendSocket(["id": id, "type": "result", "success": true, "result": state.activity[entity] ?? []],
+                           on: connection, next: .finished, remainder: remainder)
+            }
         case .entityRegistry where type == "config/entity_registry/get":
             guard let id = request["id"] as? Int, request["entity_id"] as? String == "vacuum.rover" else {
                 connection.cancel()
@@ -499,6 +534,10 @@ final class FixtureServer: Sendable {
         default: return nil
         }
         entity["attributes"] = attributes
+        if let value = entity["state"] as? String, value != state.entities[id]?["state"] as? String {
+            state.activity[id]?.append(["entity_id": id, "state": value, "when": Date.now.timeIntervalSince1970,
+                                        "context_service": String(action.split(separator: "/").last ?? "")])
+        }
         state.entities[id] = entity
         return entity
     }

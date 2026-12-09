@@ -17,16 +17,19 @@ enum EntityKind: Hashable, Sendable {
 struct Entity: Decodable, Identifiable, Sendable {
     let id: String
     let state: String
+    let lastChanged: String?
     let attributes: Attributes
 
     enum CodingKeys: String, CodingKey {
         case id = "entity_id"
         case state, attributes
+        case lastChanged = "last_changed"
     }
 
     struct Attributes: Decodable, Sendable {
         let name: String?
         let unit: String?
+        let userID: String?
         let deviceClass: String?
         let colorModes: [String]?
         let rgbColor: [UInt8]?
@@ -42,6 +45,7 @@ struct Entity: Decodable, Identifiable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case name = "friendly_name", unit = "unit_of_measurement", deviceClass = "device_class"
+            case userID = "user_id"
             case colorModes = "supported_color_modes", brightness, position = "current_position"
             case rgbColor = "rgb_color", colorTemperature = "color_temp_kelvin"
             case minimumColorTemperature = "min_color_temp_kelvin", maximumColorTemperature = "max_color_temp_kelvin"
@@ -53,6 +57,7 @@ struct Entity: Decodable, Identifiable, Sendable {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             name = try? container.decode(String.self, forKey: .name)
             unit = try? container.decode(String.self, forKey: .unit)
+            userID = try? container.decode(String.self, forKey: .userID)
             deviceClass = try? container.decode(String.self, forKey: .deviceClass)
             colorModes = try? container.decode([String].self, forKey: .colorModes)
             rgbColor = try? container.decode([UInt8].self, forKey: .rgbColor)
@@ -85,7 +90,12 @@ struct Entity: Decodable, Identifiable, Sendable {
     }
     var isAvailable: Bool { state != "unavailable" && state != "unknown" }
     var isOn: Bool { state == "on" }
+
     func value(locale: Locale) -> String {
+        value(for: state, locale: locale)
+    }
+
+    func value(for state: String, locale: Locale) -> String {
         let resource: LocalizedStringResource? = switch state {
         case "on": "On"
         case "off": "Off"
@@ -116,7 +126,7 @@ struct Entity: Decodable, Identifiable, Sendable {
         } else {
             label = state
         }
-        guard isAvailable, let unit = attributes.unit, !unit.isEmpty else { return label }
+        guard state != "unavailable", state != "unknown", let unit = attributes.unit, !unit.isEmpty else { return label }
         return "\(label)\u{00A0}\(unit)"
     }
     var badgeSymbol: String {

@@ -272,6 +272,7 @@ struct AccessoryDetail: View {
                     .multilineTextAlignment(.center)
                 }
             }
+            DeviceActivityView(model: model, entity: entity)
         }
         .frame(maxWidth: 480)
         .padding(.horizontal, 24)

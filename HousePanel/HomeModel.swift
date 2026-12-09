@@ -295,6 +295,10 @@ final class HomeModel {
         try await withClient { try await $0.vacuumOptionLabels(for: entityIDs, language: language) }
     }
 
+    func recentActivity(for id: Entity.ID) async throws -> [DeviceActivity] {
+        try await withClient { try await $0.recentActivity(for: id) }
+    }
+
     func select(_ id: DashboardTab.ID) {
         guard dashboard.selection != id else { return }
         dashboard.selection = id

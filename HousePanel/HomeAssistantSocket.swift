@@ -41,6 +41,7 @@ struct HomeAssistantSocket: Sendable {
         var id: Int?
         var entityID: Entity.ID?
         var entityIDs: [Entity.ID]?
+        var startTime: String?
         var language: String?
         var category: String?
         var integration: [String]?
@@ -48,6 +49,7 @@ struct HomeAssistantSocket: Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case type, id, entityID = "entity_id", entityIDs = "entity_ids"
+            case startTime = "start_time"
             case language, category, integration, accessToken = "access_token"
         }
     }
