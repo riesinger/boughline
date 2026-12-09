@@ -103,7 +103,7 @@ struct TileEditor: View {
                             .autocorrectionDisabled()
                             .accessibilityIdentifier("visibility-value")
                     } footer: {
-                        if let current = model.entities[entityID] {
+                        if let current = model.entities[entityID] ?? model.discoverableEntities[entityID] {
                             Text("Current state: \(current.state)")
                         } else {
                             Text("Choose the Home Assistant entity whose state controls this tile.")
@@ -138,7 +138,7 @@ struct TileEditor: View {
             }
             .pickerStyle(.segmented)
             .onChange(of: useETA) { _, _ in
-                if let entity = model.entities[progressSource], !progressSourceKind.accepts(entity) {
+                if let entity = model.discoverableEntities[progressSource], !progressSourceKind.accepts(entity) {
                     progressSource = ""
                 }
             }
@@ -156,7 +156,7 @@ struct TileEditor: View {
             }
             .accessibilityIdentifier("progress-source")
             if useETA {
-                if let source = model.entities[progressSource], TileEntityPicker.Kind.startTime.accepts(source) {
+                if let source = model.discoverableEntities[progressSource], TileEntityPicker.Kind.startTime.accepts(source) {
                     NavigationLink {
                         TileEntityPicker(model: model, kind: .startTime, selected: startSource, excluding: progressSource) {
                             startSource = $0?.id ?? ""
@@ -234,7 +234,7 @@ struct TileEditor: View {
     }
 
     private func entityName(_ id: String) -> String {
-        model.entities[id]?.name ?? (id.isEmpty ? String(localized: "Choose") : id)
+        model.discoverableEntities[id]?.name ?? (id.isEmpty ? String(localized: "Choose") : id)
     }
 
     private var ruleValue: String {
@@ -285,7 +285,7 @@ private struct TileEntityPicker: View {
 
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let entities = model.entities.values.lazy.filter {
+        let entities = model.discoverableEntities.values.lazy.filter {
             $0.id != excluding && kind.accepts($0)
                 && (search.isEmpty || $0.name.localizedStandardContains(search) || $0.id.localizedStandardContains(search))
         }.sorted {
@@ -320,7 +320,9 @@ private struct TileEntityPicker: View {
             }
         }
         .overlay {
-            if entities.isEmpty, !kind.clearsSelection || !search.isEmpty {
+            if entities.isEmpty, model.catalog == nil {
+                EntityCatalogStatus(model: model)
+            } else if entities.isEmpty, !kind.clearsSelection || !search.isEmpty {
                 if search.isEmpty { ContentUnavailableView("No entities available", systemImage: "rectangle.dashed") }
                 else { ContentUnavailableView.search(text: search) }
             }

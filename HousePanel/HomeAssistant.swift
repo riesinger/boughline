@@ -113,6 +113,14 @@ enum CredentialStore {
 struct HomeAssistantClient: Sendable {
     let credentials: ServerCredentials
 
+    func validateConnection() async throws {
+        struct Status: Decodable { let message: String }
+        let data = try await request(path: ["api"], directoryHint: .isDirectory)
+        guard (try? JSONDecoder().decode(Status.self, from: data).message) == "API running." else {
+            throw HomeAssistantError.unexpectedResponse
+        }
+    }
+
     func states() async throws -> [Entity] {
         try await changedStates(path: ["api", "states"])
     }
@@ -144,8 +152,9 @@ struct HomeAssistantClient: Sendable {
         catch { throw HomeAssistantError.unexpectedResponse }
     }
 
-    private func request(path: [String], body: Data? = nil) async throws -> Data {
-        let url = path.reduce(credentials.url) { $0.appending(path: $1, directoryHint: .notDirectory) }
+    private func request(path: [String], body: Data? = nil, directoryHint: URL.DirectoryHint = .notDirectory) async throws -> Data {
+        let base = path.dropLast().reduce(credentials.url) { $0.appending(path: $1, directoryHint: .isDirectory) }
+        let url = base.appending(path: path.last!, directoryHint: directoryHint)
         var request = URLRequest(url: url)
         request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")

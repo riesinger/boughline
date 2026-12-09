@@ -12,7 +12,7 @@ struct DeviceActivityView: View {
     private struct Snapshot: Equatable {
         let session: UUID
         let state: String
-        let lastChanged: String?
+        let lastChanged: Date?
     }
 
     private struct Request: Equatable {
@@ -115,7 +115,7 @@ struct DeviceActivityView: View {
                 }
             }
             Group {
-                if let source = record.attribution(entities: model.entities, locale: locale) {
+                if let source = record.attribution(entities: model.catalog ?? model.entities, locale: locale) {
                     Text(verbatim: source)
                 } else {
                     Text("Source not recorded")

@@ -1,8 +1,8 @@
 import Foundation
 
 enum LiveStateUpdate: Sendable {
-    case snapshot([Entity])
-    case change(Entity.ID, Entity?)
+    case snapshot([Entity.ID: Entity])
+    case changes(CompactEntityBatch)
 }
 
 extension HomeAssistantClient {
@@ -18,12 +18,12 @@ extension HomeAssistantClient {
         }
     }
 
-    func watchStates(_ update: @escaping @MainActor @Sendable (LiveStateUpdate) -> Void) async throws {
+    func watchStates(in scope: EntityScope, _ update: @escaping @MainActor @Sendable (LiveStateUpdate) -> Void) async throws {
         let socket = try webSocket(live: true)
         try await socket.connected {
             let states = try await socket.withDeadline(.seconds(15)) {
                 try await socket.authenticate(token: credentials.token)
-                return try await socket.subscribeToStateChanges()
+                return try await socket.subscribeToStateChanges(in: scope)
             }
             await update(.snapshot(states))
             try await socket.streamStateChanges(update)
@@ -46,11 +46,16 @@ struct HomeAssistantSocket: Sendable {
     fileprivate let endpoint: URL
 
     struct Request: Encodable, Sendable {
+        struct Inclusion: Encodable, Sendable {
+            let domains: [String]
+            let entities: [Entity.ID]
+        }
+
         let type: String
         var id: Int?
         var entityID: Entity.ID?
         var entityIDs: [Entity.ID]?
-        var eventType: String?
+        var include: Inclusion?
         var startTime: String?
         var language: String?
         var category: String?
@@ -59,7 +64,7 @@ struct HomeAssistantSocket: Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case type, id, entityID = "entity_id", entityIDs = "entity_ids"
-            case eventType = "event_type"
+            case include
             case startTime = "start_time"
             case language, category, integration, accessToken = "access_token"
         }
@@ -120,21 +125,30 @@ struct HomeAssistantSocket: Sendable {
         }
     }
 
-    fileprivate func subscribeToStateChanges() async throws -> [Entity] {
-        try await send(Request(type: "subscribe_events", id: 1, eventType: "state_changed"))
-        let subscription = try await receive(StateFrame.self)
-        try subscription.requireSuccess(id: 1)
-
-        // The socket delivers events and query results in order. Events preceding this
-        // result are already reflected in the snapshot; subsequent events are applied live.
-        try await send(Request(type: "get_states", id: 2))
-        while true {
-            let frame = try await receive(StateFrame.self)
-            if frame.type == "event", frame.id == 1 { continue }
-            try frame.requireSuccess(id: 2)
-            guard let states = frame.result else { throw HomeAssistantError.unexpectedResponse }
-            return states
+    fileprivate func subscribeToStateChanges(in scope: EntityScope) async throws -> [Entity.ID: Entity] {
+        // Home Assistant treats an empty filter as all entities. Stay connected, but don't subscribe.
+        guard !scope.isEmpty else { return [:] }
+        let ids = scope.ids.sorted()
+        let request = if scope.includesLights {
+            Request(type: "subscribe_entities", id: 1, include: .init(domains: ["light"], entities: ids))
+        } else {
+            Request(type: "subscribe_entities", id: 1, entityIDs: ids)
         }
+        try await send(request)
+        let subscription = try await receive(StateFrame.self)
+        guard subscription.type == "result", subscription.id == 1, subscription.success == true else {
+            if subscription.error?.code == "unauthorized" { throw HomeAssistantError.unauthorized }
+            throw HomeAssistantError.unexpectedResponse
+        }
+        // The first event is an atomic snapshot for this subscription, even if no IDs currently exist.
+        let initial = try await receive(StateFrame.self)
+        guard initial.type == "event", initial.id == 1, let states = initial.event?.added else {
+            throw HomeAssistantError.unexpectedResponse
+        }
+        var entities: [Entity.ID: Entity] = [:]
+        entities.reserveCapacity(states.count)
+        for (id, state) in states where scope.contains(id) { entities[id] = state.entity(id: id) }
+        return entities
     }
 
     fileprivate func streamStateChanges(
@@ -144,10 +158,10 @@ struct HomeAssistantSocket: Sendable {
             group.addTask {
                 while true {
                     let frame = try await receive(StateFrame.self)
-                    guard frame.type == "event", frame.id == 1, let change = frame.event?.data else {
+                    guard frame.type == "event", frame.id == 1, let batch = frame.event else {
                         throw HomeAssistantError.unexpectedResponse
                     }
-                    await update(.change(change.entityID, change.state))
+                    await update(.changes(batch))
                 }
             }
             group.addTask {
@@ -202,32 +216,11 @@ struct HomeAssistantSocket: Sendable {
     }
 
     private struct StateFrame: Decodable {
-        struct Event: Decodable {
-            struct Change: Decodable {
-                let entityID: Entity.ID
-                let state: Entity?
-
-                private enum CodingKeys: String, CodingKey {
-                    case entityID = "entity_id", state = "new_state"
-                }
-            }
-            let data: Change
-        }
-
+        let event: CompactEntityBatch?
         let type: String
         let id: Int
         let success: Bool?
-        let result: [Entity]?
-        let event: Event?
-        let error: Reply<[Entity]>.Failure?
-
-        func requireSuccess(id: Int) throws {
-            guard type == "result", self.id == id else { throw HomeAssistantError.unexpectedResponse }
-            guard success == true else {
-                if error?.code == "unauthorized" { throw HomeAssistantError.unauthorized }
-                throw HomeAssistantError.unexpectedResponse
-            }
-        }
+        let error: Reply<Bool>.Failure?
     }
 
     private struct Greeting: Decodable { let type: String }

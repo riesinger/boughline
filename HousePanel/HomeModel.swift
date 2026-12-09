@@ -9,6 +9,9 @@ final class HomeModel {
 
     private(set) var server: URL?
     private(set) var entities: [String: Entity] = [:]
+    private(set) var catalog: [Entity.ID: Entity]?
+    private(set) var catalogError: String?
+    private(set) var hasStateSnapshot = false
     private(set) var dashboard = Dashboard()
     private(set) var layoutRevision = 0
     private(set) var link: Link = .checking
@@ -30,6 +33,11 @@ final class HomeModel {
     @ObservationIgnored private var stateMonitorID: UUID?
     @ObservationIgnored private var hasLiveStates = false
     @ObservationIgnored private var liveStateRevision = 0
+    @ObservationIgnored private var trackedScope: EntityScope?
+    @ObservationIgnored private var discoveredAccessory: Entity.ID?
+    @ObservationIgnored private var catalogTask: Task<Void, Never>?
+
+    var discoverableEntities: [Entity.ID: Entity] { catalog ?? entities }
 
     init() {
         do {
@@ -80,13 +88,12 @@ final class HomeModel {
     }
 
     private func saveConnection(_ granted: ServerCredentials) async throws {
-        let states = try await HomeAssistantClient(credentials: granted).states()
+        try await HomeAssistantClient(credentials: granted).validateConnection()
         if let tokenRefresh { _ = try? await tokenRefresh.value }
         try Task.checkCancellation()
         try CredentialStore.save(granted)
         let previous = credentials
         activate(granted)
-        replaceEntities(with: states)
         link = .online
         if let previous, let oauth = previous.oauth,
            previous.url != granted.url || oauth.refreshToken != granted.oauth?.refreshToken {
@@ -106,7 +113,7 @@ final class HomeModel {
         credentials = nil
         startupError = nil
         server = nil
-        entities = [:]
+        resetEntityStates()
         pending = []
         isTurningOffAllLights = false
         refreshID = nil
@@ -127,6 +134,7 @@ final class HomeModel {
         sessionID = UUID()
         resetServiceCatalog()
         resetLightEdits()
+        resetEntityStates()
         self.credentials = credentials
         tokenRefresh?.cancel()
         tokenRefresh = nil
@@ -165,15 +173,77 @@ final class HomeModel {
         try await task.value
     }
 
-    private func replaceEntities(with states: [Entity]) {
-        entities = Dictionary(states.lazy.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+    private func resetEntityStates() {
+        catalogTask?.cancel()
+        catalogTask = nil
+        catalog = nil
+        catalogError = nil
+        entities = [:]
+        trackedScope = nil
+        discoveredAccessory = nil
+        hasStateSnapshot = false
     }
 
-    func monitor() async {
+    func discoverEntities() async {
+        guard credentials != nil else { return }
+        if let catalogTask { return await catalogTask.value }
+        let session = sessionID
+        let task = Task {
+            defer { if session == sessionID { catalogTask = nil } }
+            catalogError = nil
+            do {
+                let states = try await withClient { try await $0.states() }
+                guard session == sessionID, !Task.isCancelled else { return }
+                var result = Dictionary(states.lazy.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+                if hasStateSnapshot, let discoveredAccessory { result[discoveredAccessory] = entities[discoveredAccessory] }
+                catalog = result
+            } catch {
+                guard session == sessionID, !Task.isCancelled else { return }
+                catalogError = error.localizedDescription
+            }
+        }
+        catalogTask = task
+        await task.value
+    }
+
+    func prepareSearchAccessory(_ id: Entity.ID) {
+        if entities[id] == nil { entities[id] = catalog?[id] }
+    }
+
+    private func apply(_ batch: CompactEntityBatch, in scope: EntityScope) {
+        if let added = batch.added {
+            for (id, state) in added where scope.contains(id) { putEntity(state.entity(id: id), for: id) }
+        }
+        if let removed = batch.removed {
+            for id in removed where scope.contains(id) { putEntity(nil, for: id) }
+        }
+        if let changed = batch.changed {
+            for (id, delta) in changed where scope.contains(id) {
+                if let entity = entities[id], let next = delta.apply(to: entity) { putEntity(next, for: id) }
+            }
+        }
+    }
+
+    private func putEntity(_ value: Entity?, for id: Entity.ID) {
+        entities[id] = value
+        if id == discoveredAccessory { catalog?[id] = value }
+    }
+
+    private func replaceScopedStates(with states: [Entity.ID: Entity]) {
+        entities = states
+        if let discoveredAccessory { catalog?[discoveredAccessory] = states[discoveredAccessory] }
+        hasStateSnapshot = true
+    }
+
+    func monitor(scope: EntityScope, searchAccessory: Entity.ID?) async {
         guard !Task.isCancelled, credentials != nil else { return }
         let session = sessionID
         let monitor = UUID()
         stateMonitorID = monitor
+        if trackedScope != scope { hasStateSnapshot = false }
+        trackedScope = scope
+        discoveredAccessory = searchAccessory
+        refreshID = nil
         hasLiveStates = false
         defer {
             if stateMonitorID == monitor {
@@ -186,7 +256,7 @@ final class HomeModel {
         while !Task.isCancelled, session == sessionID, stateMonitorID == monitor, credentials != nil {
             do {
                 try await withClient { client in
-                    try await client.watchStates { [weak self] update in
+                    try await client.watchStates(in: scope) { [weak self] update in
                         guard let self, !Task.isCancelled, self.sessionID == session,
                               self.stateMonitorID == monitor else { return }
                         self.liveStateRevision += 1
@@ -194,10 +264,10 @@ final class HomeModel {
                         case let .snapshot(states):
                             self.refreshID = nil
                             self.hasLiveStates = true
-                            self.replaceEntities(with: states)
+                            self.replaceScopedStates(with: states)
                             self.link = .online
-                        case let .change(id, state):
-                            self.entities[id] = state
+                        case let .changes(batch):
+                            self.apply(batch, in: scope)
                         }
                     }
                 }
@@ -220,13 +290,23 @@ final class HomeModel {
         guard credentials != nil, !hasLiveStates, refreshID == nil else { return }
         let requestID = UUID()
         let revision = commandRevision
+        let scope = trackedScope ?? dashboard.selectedTab?.entityScope ?? EntityScope()
         refreshID = requestID
         defer { if refreshID == requestID { refreshID = nil } }
         do {
-            let states = try await withClient { try await $0.states() }
+            let states = try await withClient { client in
+                if scope.isEmpty {
+                    try await client.validateConnection()
+                    return [Entity]()
+                }
+                return try await client.states()
+            }
             guard refreshID == requestID, !Task.isCancelled else { return }
             // A snapshot started before a successful command may contain older states.
-            if revision == commandRevision { replaceEntities(with: states) }
+            if revision == commandRevision {
+                let scoped = states.lazy.filter { scope.contains($0.id) }.map { ($0.id, $0) }
+                replaceScopedStates(with: Dictionary(scoped, uniquingKeysWith: { _, latest in latest }))
+            }
             link = .online
         } catch {
             guard refreshID == requestID, !Task.isCancelled, revision == commandRevision else { return }
@@ -320,7 +400,9 @@ final class HomeModel {
             // While subscribed, the ordered stream is authoritative. A delayed HTTP
             // reply must not overwrite a newer event from another client.
             if !hasLiveStates, revision == liveStateRevision {
-                for state in changed { entities[state.id] = state }
+                for state in changed where trackedScope?.contains(state.id) != false {
+                    putEntity(state, for: state.id)
+                }
             }
             link = .online
             return true

@@ -470,6 +470,10 @@ final class HousePanelUITests: XCTestCase {
         assertLabel(progress, "Cycle progress")
         assertValue(progress, contains: "50%")
         attachScreenshot(of: app, named: "Overview badge and progress")
+        server.setExternalEntity(id: "light.new_unlisted", name: "New unlisted light")
+        assertValue(overview, contains: "3 lights on")
+        server.setExternalEntity(id: "light.new_unlisted", name: nil)
+        assertValue(overview, contains: "2 lights on")
 
         server.failNextAllLightsOff()
         press("lights-overview", in: app)

@@ -23,12 +23,10 @@ struct EntitySearchView: View {
             }
             .overlay {
                 if results.isEmpty {
-                    if model.entities.isEmpty {
-                        if model.isOnline {
-                            ContentUnavailableView("No entities available", systemImage: "tray")
-                        } else {
-                            ContentUnavailableView("Waiting for Home Assistant", systemImage: "house")
-                        }
+                    if model.catalog == nil {
+                        EntityCatalogStatus(model: model)
+                    } else if model.catalog?.isEmpty == true {
+                        ContentUnavailableView("No entities available", systemImage: "tray")
                     } else {
                         ContentUnavailableView.search(text: term)
                     }
@@ -38,13 +36,13 @@ struct EntitySearchView: View {
             .scrollDismissesKeyboard(.interactively)
             .searchFocused($searchFocused)
             .onSubmit(of: .search) { searchFocused = false }
-            .refreshable { await model.refresh() }
+            .refreshable { await model.discoverEntities() }
         }
         .searchable(text: $query, prompt: "Name or entity ID")
     }
 
     private func entities(matching term: String) -> [Entity] {
-        model.entities.values.lazy
+        (model.catalog ?? [:]).values.lazy
             .filter { term.isEmpty || $0.name.localizedStandardContains(term) || $0.id.localizedStandardContains(term) }
             .sorted {
                 let order = $0.name.localizedStandardCompare($1.name)
@@ -81,5 +79,24 @@ struct EntitySearchView: View {
         .accessibilityLabel(entity.name)
         .accessibilityValue(Text(verbatim: "\(state), \(entity.id)"))
         .accessibilityIdentifier("search-entity-\(entity.id)")
+    }
+}
+
+struct EntityCatalogStatus: View {
+    let model: HomeModel
+
+    var body: some View {
+        if let message = model.catalogError {
+            ContentUnavailableView {
+                Label("Couldn’t load entities.", systemImage: "exclamationmark.circle")
+            } description: {
+                Text(verbatim: message)
+            } actions: {
+                Button("Retry") { Task { await model.discoverEntities() } }
+                    .buttonStyle(.glass)
+            }
+        } else {
+            ProgressView("Loading entities…")
+        }
     }
 }

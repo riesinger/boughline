@@ -33,6 +33,13 @@ private struct DashboardView: View {
     private struct MonitorKey: Equatable {
         let active: Bool
         let session: UUID
+        let scope: EntityScope
+        let searchAccessory: Entity.ID?
+    }
+
+    private struct DiscoveryKey: Equatable {
+        let active: Bool
+        let session: UUID
     }
 
     private struct TabViewIdentity: Hashable {
@@ -40,7 +47,27 @@ private struct DashboardView: View {
         let layout: Int
     }
 
+    private var searchAccessoryID: Entity.ID? {
+        if case let .accessory(id, _, _, true) = sheet { return id }
+        return nil
+    }
+
+    private var liveScope: EntityScope {
+        if isSearchTabSelected { return EntityScope(ids: searchAccessoryID.map { [$0] } ?? []) }
+        return model.dashboard.selectedTab?.entityScope ?? EntityScope()
+    }
+
+    private var needsEntityCatalog: Bool {
+        switch sheet {
+        case .editor, .editTab: true
+        default: isSearchTabSelected
+        }
+    }
+
     var body: some View {
+        let monitor = MonitorKey(active: scenePhase == .active, session: model.sessionID,
+                                 scope: liveScope, searchAccessory: searchAccessoryID)
+        let discovery = DiscoveryKey(active: monitor.active && needsEntityCatalog, session: monitor.session)
         ZStack {
             if model.server != nil, let selected = model.dashboard.selectedTab {
                 tabs(selected: selected.id)
@@ -48,9 +75,12 @@ private struct DashboardView: View {
                 onboarding
             }
         }
-        .task(id: MonitorKey(active: scenePhase == .active, session: model.sessionID)) {
-            guard scenePhase == .active, model.server != nil else { return }
-            await model.monitor()
+        .task(id: monitor) {
+            guard monitor.active, model.server != nil else { return }
+            await model.monitor(scope: monitor.scope, searchAccessory: monitor.searchAccessory)
+        }
+        .task(id: discovery) {
+            if discovery.active { await model.discoverEntities() }
         }
         .onChange(of: model.needsSignIn) { _, expired in
             if expired, sheet == nil { sheet = .connection }
@@ -123,6 +153,7 @@ private struct DashboardView: View {
             }
             Tab(value: RootTab.search, role: .search) {
                 EntitySearchView(model: model) { id in
+                    model.prepareSearchAccessory(id)
                     sheet = .accessory(id, name: nil, modeEntityID: nil, fromSearch: true)
                 }
             }
@@ -305,7 +336,8 @@ private struct DashboardPage: View {
             VStack(alignment: .leading, spacing: 3) {
                 Label(name ?? id, systemImage: "questionmark.circle")
                     .font(.subheadline.weight(.semibold))
-                let message: LocalizedStringKey = model.isOnline ? "Entity not found" : "Waiting for Home Assistant"
+                let message: LocalizedStringKey = model.isOnline && model.hasStateSnapshot
+                    ? "Entity not found" : "Waiting for Home Assistant"
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.secondary)

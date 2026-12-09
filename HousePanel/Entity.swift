@@ -17,7 +17,7 @@ enum EntityKind: Hashable, Sendable {
 struct Entity: Decodable, Identifiable, Sendable {
     let id: String
     let state: String
-    let lastChanged: String?
+    let lastChanged: Date?
     let attributes: Attributes
 
     enum CodingKeys: String, CodingKey {
@@ -26,24 +26,42 @@ struct Entity: Decodable, Identifiable, Sendable {
         case lastChanged = "last_changed"
     }
 
-    struct Attributes: Decodable, Sendable {
-        let name: String?
-        let unit: String?
-        let userID: String?
-        let deviceClass: String?
-        let colorModes: [String]?
-        let rgbColor: [UInt8]?
-        let colorTemperature: Int?
-        let minimumColorTemperature: Int?
-        let maximumColorTemperature: Int?
-        let brightness: Int?
-        let position: Int?
-        let fanSpeed: String?
-        let fanSpeedList: [String]?
-        let options: [String]?
-        let features: Int
+    init(id: ID, state: String, lastChanged: Date?, attributes: Attributes) {
+        self.id = id
+        self.state = state
+        self.lastChanged = lastChanged
+        self.attributes = attributes
+    }
 
-        private enum CodingKeys: String, CodingKey {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        state = try container.decode(String.self, forKey: .state)
+        attributes = try container.decode(Attributes.self, forKey: .attributes)
+        lastChanged = try container.decodeIfPresent(String.self, forKey: .lastChanged).flatMap {
+            (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0))
+                ?? (try? Date.ISO8601FormatStyle().parse($0))
+        }
+    }
+
+    struct Attributes: Decodable, Equatable, Sendable {
+        private(set) var name: String?
+        private(set) var unit: String?
+        private(set) var userID: String?
+        private(set) var deviceClass: String?
+        private(set) var colorModes: [String]?
+        private(set) var rgbColor: [UInt8]?
+        private(set) var colorTemperature: Int?
+        private(set) var minimumColorTemperature: Int?
+        private(set) var maximumColorTemperature: Int?
+        private(set) var brightness: Int?
+        private(set) var position: Int?
+        private(set) var fanSpeed: String?
+        private(set) var fanSpeedList: [String]?
+        private(set) var options: [String]?
+        private(set) var features: Int
+
+        fileprivate enum CodingKeys: String, CodingKey {
             case name = "friendly_name", unit = "unit_of_measurement", deviceClass = "device_class"
             case userID = "user_id"
             case colorModes = "supported_color_modes", brightness, position = "current_position"
@@ -55,21 +73,63 @@ struct Entity: Decodable, Identifiable, Sendable {
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            name = try? container.decode(String.self, forKey: .name)
-            unit = try? container.decode(String.self, forKey: .unit)
-            userID = try? container.decode(String.self, forKey: .userID)
-            deviceClass = try? container.decode(String.self, forKey: .deviceClass)
-            colorModes = try? container.decode([String].self, forKey: .colorModes)
-            rgbColor = try? container.decode([UInt8].self, forKey: .rgbColor)
-            colorTemperature = try? container.decode(Int.self, forKey: .colorTemperature)
-            minimumColorTemperature = try? container.decode(Int.self, forKey: .minimumColorTemperature)
-            maximumColorTemperature = try? container.decode(Int.self, forKey: .maximumColorTemperature)
-            brightness = try? container.decode(Int.self, forKey: .brightness)
-            position = try? container.decode(Int.self, forKey: .position)
-            fanSpeed = try? container.decode(String.self, forKey: .fanSpeed)
-            fanSpeedList = try? container.decode([String].self, forKey: .fanSpeedList)
-            options = try? container.decode([String].self, forKey: .options)
-            features = (try? container.decode(Int.self, forKey: .features)) ?? 0
+            func read<T: Decodable>(_ key: CodingKeys) -> T? { try? container.decodeIfPresent(T.self, forKey: key) }
+            name = read(.name)
+            unit = read(.unit)
+            userID = read(.userID)
+            deviceClass = read(.deviceClass)
+            colorModes = read(.colorModes)
+            rgbColor = read(.rgbColor)
+            colorTemperature = read(.colorTemperature)
+            minimumColorTemperature = read(.minimumColorTemperature)
+            maximumColorTemperature = read(.maximumColorTemperature)
+            brightness = read(.brightness)
+            position = read(.position)
+            fanSpeed = read(.fanSpeed)
+            fanSpeedList = read(.fanSpeedList)
+            options = read(.options)
+            features = read(.features) ?? 0
+        }
+
+        struct Patch: Decodable, Sendable {
+            fileprivate let values: Attributes
+            fileprivate let keys: [CodingKeys]
+
+            init(from decoder: Decoder) throws {
+                keys = try decoder.container(keyedBy: CodingKeys.self).allKeys
+                values = try Attributes(from: decoder)
+            }
+        }
+
+        mutating func apply(_ patch: Patch?, removing removed: [String]?) {
+            if let patch {
+                for key in patch.keys { set(key, from: patch.values) }
+            }
+            if let removed {
+                for rawKey in removed {
+                    if let key = CodingKeys(rawValue: rawKey) { set(key, from: nil) }
+                }
+            }
+        }
+
+        private mutating func set(_ key: CodingKeys, from values: Attributes?) {
+            switch key {
+            case .name: name = values?.name
+            case .unit: unit = values?.unit
+            case .userID: userID = values?.userID
+            case .deviceClass: deviceClass = values?.deviceClass
+            case .colorModes: colorModes = values?.colorModes
+            case .rgbColor: rgbColor = values?.rgbColor
+            case .colorTemperature: colorTemperature = values?.colorTemperature
+            case .minimumColorTemperature: minimumColorTemperature = values?.minimumColorTemperature
+            case .maximumColorTemperature: maximumColorTemperature = values?.maximumColorTemperature
+            case .brightness: brightness = values?.brightness
+            case .position: position = values?.position
+            case .fanSpeed: fanSpeed = values?.fanSpeed
+            case .fanSpeedList: fanSpeedList = values?.fanSpeedList
+            case .options: options = values?.options
+            case .features: features = values?.features ?? 0
+            }
         }
     }
 

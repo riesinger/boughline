@@ -207,7 +207,7 @@ private struct SectionEditor: View {
             }
             Section("Badges") {
                 ForEach(section.badges, id: \.self) { id in
-                    tileRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.badgeSymbol ?? "questionmark.circle", key: .badge(id))
+                    tileRow(model.discoverableEntities[id]?.name ?? id, symbol: model.discoverableEntities[id]?.badgeSymbol ?? "questionmark.circle", key: .badge(id))
                 }
                 .onMove { section.badges.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { offsets in
@@ -220,13 +220,13 @@ private struct SectionEditor: View {
                 ForEach(section.tiles) { tile in
                     switch tile {
                     case let .entity(id):
-                        tileRow(model.entities[id]?.name ?? id, symbol: model.entities[id]?.kind.symbol ?? "questionmark.circle", key: tile.id)
+                        tileRow(model.discoverableEntities[id]?.name ?? id, symbol: model.discoverableEntities[id]?.kind.symbol ?? "questionmark.circle", key: tile.id)
                     case let .link(destination):
                         if let target = destination.describe(in: tabs) {
                             tileRow(target.title, symbol: "arrow.up.right", key: tile.id)
                         }
                     case let .progress(progress):
-                        tileRow(model.entities[progress.entityID]?.name ?? progress.entityID, symbol: "chart.bar.xaxis", key: tile.id)
+                        tileRow(model.discoverableEntities[progress.entityID]?.name ?? progress.entityID, symbol: "chart.bar.xaxis", key: tile.id)
                     }
                 }
                 .onMove { section.tiles.move(fromOffsets: $0, toOffset: $1) }
@@ -376,7 +376,7 @@ private struct EntityPicker: View {
 
     private var entities: [Entity] {
         let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return model.entities.values.lazy
+        return model.discoverableEntities.values.lazy
             .filter { !excluded.contains($0.id) && (lane == .badges || $0.kind != .information) }
             .filter { filter.isEmpty || $0.name.localizedStandardContains(filter) || $0.id.localizedStandardContains(filter) }
             .sorted {
@@ -416,7 +416,9 @@ private struct EntityPicker: View {
             }
             .overlay {
                 if results.isEmpty {
-                    if query.isEmpty {
+                    if model.catalog == nil {
+                        EntityCatalogStatus(model: model)
+                    } else if query.isEmpty {
                         ContentUnavailableView("No entities to add", systemImage: "rectangle.dashed",
                                                description: Text("Entities already in this section won't appear here."))
                     } else {
