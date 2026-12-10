@@ -1,22 +1,47 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "NSLocalNetworkUsageDescription": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Boughline verbindet sich über dein lokales Netzwerk mit Home Assistant, um deine Geräte anzuzeigen und zu steuern."
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Boughline"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Boughline"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "Privacy - Local Network Usage Description",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boughline verbindet sich über dein lokales Netzwerk mit Home Assistant, um deine Geräte anzuzeigen und zu steuern."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Boughline connects to Home Assistant on your local network to display and control your devices."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boughline connects to Home Assistant on your local network to display and control your devices."
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }
