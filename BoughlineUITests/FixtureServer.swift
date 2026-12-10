@@ -4,7 +4,6 @@ import Network
 
 /// Loopback Home Assistant endpoint. The app uses its normal URLSession client.
 final class FixtureServer: Sendable {
-    static let token = "fixture-token"
 
     private let queue = DispatchQueue(label: "BoughlineUITests.fixture")
     private let listener: NWListener
@@ -303,7 +302,7 @@ final class FixtureServer: Sendable {
             guard let colon = line.firstIndex(of: ":") else { return false }
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             return line[..<colon].lowercased() == "authorization"
-                && (value == "Bearer \(Self.token)" || state.accessToken.map { value == "Bearer \($0)" } == true)
+                && state.accessToken.map { value == "Bearer \($0)" } == true
         }
         let status: String
         var reply: [[String: Any]] = []
@@ -498,7 +497,7 @@ final class FixtureServer: Sendable {
         switch phase {
         case .auth where type == "auth":
             let token = request["access_token"] as? String
-            let valid = token == Self.token || (token != nil && token == state.accessToken)
+            let valid = token != nil && token == state.accessToken
             sendSocket(["type": valid ? "auth_ok" : "auth_invalid", "ha_version": "2026.12.0"], on: connection,
                        next: valid ? .entityRegistry : nil, remainder: remainder)
         case .entityRegistry where type == "subscribe_entities":

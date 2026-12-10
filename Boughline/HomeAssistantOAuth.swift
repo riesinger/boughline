@@ -17,8 +17,7 @@ struct HomeAssistantAuthorization: Sendable {
     private let state: String
     private let verifier: String
 
-    static func prepare(address: String) async throws -> Self {
-        let server = try ServerAddress.parse(address)
+    static func prepare(server: URL) async throws -> Self {
         let metadataURL = server.appending(path: ".well-known/oauth-authorization-server", directoryHint: .notDirectory)
         let (data, status) = try await HomeAssistantHTTP.send(URLRequest(url: metadataURL))
         if status != 404 { try HomeAssistantHTTP.check(status) }

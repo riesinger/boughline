@@ -8,10 +8,8 @@ final class BoughlineUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 8))
-        dismissPasswordPrompt(in: app)
 
         app.buttons["Dashboard options"].tap()
         app.buttons["Dashboard sync"].tap()
@@ -103,10 +101,8 @@ final class BoughlineUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
 
         app.buttons["Dashboard options"].tap()
         app.buttons["Edit dashboard"].tap()
@@ -234,10 +230,8 @@ final class BoughlineUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
 
         press("Dashboard options", in: app)
         press("Edit dashboard", in: app)
@@ -311,13 +305,8 @@ final class BoughlineUITests: XCTestCase {
         let address = app.textFields["server-url"]
         address.tap()
         address.typeText(server.address)
-        press("Zugriffstoken verwenden", in: app)
-        let token = app.secureTextFields["access-token"]
-        token.tap()
-        token.typeText(FixtureServer.token)
-        app.buttons["Verbinden"].tap()
+        approveBrowserSignIn(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Zuhause"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
         press("Dashboard-Optionen", in: app)
         press("Dashboard bearbeiten", in: app)
         XCTAssertTrue(app.staticTexts["1 Abschnitt"].exists)
@@ -344,7 +333,13 @@ final class BoughlineUITests: XCTestCase {
             field.typeText(renamed)
             press("save-tile", in: app)
         }
-        press("save-dashboard", in: app)
+        if app.buttons["save-dashboard"].exists {
+            press("save-dashboard", in: app)
+        } else {
+            press("TopOverflowBarButtonItem", in: app)
+            app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "save-dashboard", "Dashboard sichern"))
+                .firstMatch.tap()
+        }
 
         let badge = app.descendants(matching: .any)["badge-sensor.room_temperature"].firstMatch
         let lamp = app.buttons["accessory-light.desk"]
@@ -408,10 +403,8 @@ final class BoughlineUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
         editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Add controls", in: app)
@@ -481,10 +474,8 @@ final class BoughlineUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
         editCurrentTab(in: app)
         press("Add lights overview", in: app)
         press("edit-section-Accessories", in: app)
@@ -559,10 +550,8 @@ final class BoughlineUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
         editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
         press("Add controls", in: app)
@@ -661,10 +650,8 @@ final class BoughlineUITests: XCTestCase {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
         XCTAssertFalse(app.buttons["accessory-light.desk"].exists)
 
         app.tabBars.buttons["Search"].tap()
@@ -733,26 +720,84 @@ final class BoughlineUITests: XCTestCase {
     }
 
     @MainActor
-    func testConnectionRejectsRemoteHTTPAndInvalidToken() throws {
+    func testManualRemoteSignInDuringSetupUsesEnteredHTTPSAddress() throws {
         continueAfterFailure = false
         let server = try FixtureServer()
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        let error = app.staticTexts["connection-error"].firstMatch
+        fillServerAddress(app, address: server.address)
+        XCTAssertFalse(app.buttons["Use an access token"].exists)
 
-        let remoteAddress = "http://example.com"
-        fillConnection(app, address: remoteAddress, token: "wrong-token")
-        app.buttons["Connect"].tap()
+        app.buttons["Remote access"].tap()
+        let remote = app.textFields["remote-url"]
+        remote.tap()
+        let insecureAddress = "http://example.com"
+        remote.typeText(insecureAddress)
+        let remoteSignIn = app.buttons["remote-sign-in"]
+        remoteSignIn.tap()
+        let error = app.staticTexts["connection-error"].firstMatch
         assertLabel(error, "Use HTTPS")
 
-        let url = app.textFields["server-url"]
-        url.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        url.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: remoteAddress.count) + server.address)
-        app.buttons["Connect"].tap()
-        assertLabel(error, "Home Assistant refused access")
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["Connect to Home Assistant"].exists)
+        let secureAddress = server.address.replacingOccurrences(of: "http://", with: "https://")
+        remote.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        remote.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: insecureAddress.count) + secureAddress)
+        remoteSignIn.tap()
+        XCTAssertTrue(error.waitForExistence(timeout: 8))
+        XCTAssertFalse(server.signInRequests.isEmpty)
+        XCTAssertTrue(server.signInRequests.allSatisfy { $0 == "TLS probe" })
+
+        approveBrowserSignIn(app, server: server)
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 8))
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Connection settings"].tap()
+        app.buttons["Remote access"].tap()
+        XCTAssertEqual(remote.value as? String, secureAddress.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+    }
+
+    @MainActor
+    func testRemoteAccessCanBeAddedAfterSetupAndClearedAfterRelaunch() throws {
+        continueAfterFailure = false
+        let server = try FixtureServer()
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        launchWithoutConnection(app)
+        signInToFixture(app, server: server)
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 8))
+
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Connection settings"].tap()
+        app.buttons["Remote access"].tap()
+        let remote = app.textFields["remote-url"]
+        remote.tap()
+        let remoteURL = "https://home.example.com"
+        remote.typeText(remoteURL)
+        let save = app.buttons["Save remote access"]
+        let wifi = app.textFields["home-wifi-name"]
+        wifi.tap()
+        wifi.typeText("Home WiFi")
+        save.tap()
+        XCTAssertTrue(app.buttons["Dashboard options"].waitForExistence(timeout: 8))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 8))
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Connection settings"].tap()
+        app.buttons["Remote access"].tap()
+        XCTAssertEqual(app.textFields["server-url"].value as? String,
+                       server.address.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        XCTAssertEqual(remote.value as? String, remoteURL)
+        XCTAssertEqual(wifi.value as? String, "Home WiFi")
+        remote.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        remote.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: remoteURL.count))
+        save.tap()
+        XCTAssertTrue(app.buttons["Dashboard options"].waitForExistence(timeout: 8))
+
+        app.buttons["Dashboard options"].tap()
+        app.buttons["Connection settings"].tap()
+        app.buttons["Remote access"].tap()
+        XCTAssertFalse(wifi.exists)
     }
 
     @MainActor
@@ -761,21 +806,21 @@ final class BoughlineUITests: XCTestCase {
         app.launch()
         let options = app.buttons["Dashboard options"]
         if options.exists {
-            options.tap()
-            app.buttons["Connection settings"].tap()
-            app.buttons["Disconnect…"].tap()
+            let disconnect = app.buttons["Disconnect…"]
+            if !disconnect.exists {
+                options.tap()
+                app.buttons["Connection settings"].tap()
+            }
+            disconnect.tap()
             app.buttons["Disconnect"].tap()
         }
         XCTAssertTrue(app.buttons["Connect to Home Assistant"].waitForExistence(timeout: 4))
     }
 
     @MainActor
-    func fillConnection(_ app: XCUIApplication, address: String, token: String) {
-        fillServerAddress(app, address: address)
-        app.buttons["Use an access token"].tap()
-        let field = app.secureTextFields["access-token"]
-        field.tap()
-        field.typeText(token)
+    func signInToFixture(_ app: XCUIApplication, server: FixtureServer) {
+        fillServerAddress(app, address: server.address)
+        approveBrowserSignIn(app, server: server)
     }
 
     @MainActor
@@ -788,20 +833,8 @@ final class BoughlineUITests: XCTestCase {
     }
 
     @MainActor
-    func dismissPasswordPrompt(in app: XCUIApplication) {
-        let later = app.buttons.matching(NSPredicate(format: "label IN %@", ["Später", "Not Now", "Later"])).firstMatch
-        for _ in 0..<3 {
-            guard later.waitForExistence(timeout: 3) else { return }
-            later.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            if later.waitForNonExistence(timeout: 2) { return }
-        }
-        XCTFail("The system password save prompt is still covering Boughline")
-    }
-
-    @MainActor
     private func reveal(_ element: XCUIElement, in app: XCUIApplication,
                         file: StaticString = #filePath, line: UInt = #line) {
-        if !element.isHittable { dismissPasswordPrompt(in: app) }
         for _ in 0..<4 where !element.isHittable { app.swipeUp() }
         XCTAssertTrue(element.isHittable, "Not visible: \(element.debugDescription)", file: file, line: line)
     }

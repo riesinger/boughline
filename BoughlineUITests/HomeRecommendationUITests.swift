@@ -19,10 +19,8 @@ extension BoughlineUITests {
                               attributes: ["start_time": collection.ISO8601Format()])
 
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
 
         let printer = app.buttons["accessory-sensor.printer_print_status"]
         let waste = app.buttons["accessory-calendar.trash_collection"]

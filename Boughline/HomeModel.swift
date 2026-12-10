@@ -8,6 +8,9 @@ final class HomeModel {
     }
 
     private(set) var server: URL?
+    private(set) var remoteAccess: RemoteAccess?
+    private(set) var endpoint: URL?
+    private(set) var endpointRevision = 0
     private(set) var entities: [String: Entity] = [:]
     private(set) var catalog: [Entity.ID: Entity]?
     private(set) var catalogError: String?
@@ -74,33 +77,54 @@ final class HomeModel {
     }
 
     var needsSignIn: Bool { server != nil && credentials == nil }
-    var hasManualToken: Bool { credentials != nil && credentials?.oauth == nil }
-
-    func connect(address: String, token: String) async throws {
-        let url = try ServerAddress.parse(address)
-        var token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        if token.isEmpty, credentials?.url == url, credentials?.oauth == nil {
-            token = credentials?.token ?? ""
-        }
-        guard !token.isEmpty else { throw HomeAssistantError.missingToken }
-        try await saveConnection(ServerCredentials(url: url, token: token))
-    }
-
-    func connect(authorization: HomeAssistantAuthorization, callback: URL) async throws {
+    func connect(authorization: HomeAssistantAuthorization, callback: URL, home: URL, remoteAccess: RemoteAccess?) async throws {
         let granted = try await authorization.complete(callback: callback)
         do {
-            try await saveConnection(granted)
+            try await saveConnection(granted, home: home, remoteAccess: remoteAccess)
         } catch {
             if let session = granted.oauth { try? await HomeAssistantAuthorization.revoke(server: granted.url, session: session) }
             throw error
         }
     }
 
-    private func saveConnection(_ connection: ServerCredentials) async throws {
+    func saveRemoteAccess(address: String, homeWiFi: String) async throws {
+        var updated = try RemoteAccess(address: address, homeWiFi: homeWiFi)
+        updated?.preferRemoteWithoutWiFi = remoteAccess?.preferRemoteWithoutWiFi
+        let session = sessionID
+        if let tokenRefresh { _ = try? await tokenRefresh.value }
+        try Task.checkCancellation()
+        guard session == sessionID, var stored = credentials else { throw HomeAssistantError.signInRequired }
+        guard stored.remoteAccess != updated else { return }
+        stored.remoteAccess = updated
+        try CredentialStore.save(stored)
+        credentials = stored
+        remoteAccess = updated
+        setEndpoint(updated == nil ? server : nil)
+    }
+
+    func setEndpoint(_ url: URL?) {
+        guard endpoint != url else { return }
+        endpoint = url
+        endpointRevision += 1
+        catalogTask?.cancel()
+        catalogTask = nil
+        serviceCatalogTask?.cancel()
+        serviceCatalogTask = nil
+        stateMonitorID = nil
+        refreshID = nil
+        hasLiveStates = false
+        hasStateSnapshot = false
+        liveStateRevision += 1
+        link = .checking
+    }
+
+    private func saveConnection(_ connection: ServerCredentials, home: URL, remoteAccess: RemoteAccess?) async throws {
         try await HomeAssistantClient(credentials: connection).validateConnection()
         if let tokenRefresh { _ = try? await tokenRefresh.value }
         var granted = connection
-        if connection.url == server {
+        granted.url = home
+        granted.remoteAccess = remoteAccess
+        if granted.url == server {
             if credentials?.token == connection.token {
                 granted.dashboardStorageID = dashboardStorageID
             } else if let owner = dashboardSync?.owner,
@@ -112,12 +136,14 @@ final class HomeModel {
         try Task.checkCancellation()
         try CredentialStore.save(granted)
         let previous = credentials
+        let previousEndpoint = endpoint
         activate(granted)
+        setEndpoint(connection.url)
         link = .online
         if let previous, let oauth = previous.oauth,
            previous.url != granted.url || oauth.refreshToken != granted.oauth?.refreshToken {
             // Replacement is already saved; an unreachable old server must not undo the sign-in.
-            Task { try? await HomeAssistantAuthorization.revoke(server: previous.url, session: oauth) }
+            Task { try? await HomeAssistantAuthorization.revoke(server: previousEndpoint ?? previous.url, session: oauth) }
         }
     }
 
@@ -125,6 +151,7 @@ final class HomeModel {
         // A refresh in flight may return a replacement refresh token to revoke instead.
         if let tokenRefresh { _ = try? await tokenRefresh.value }
         let previous = credentials
+        let previousEndpoint = endpoint
         try CredentialStore.remove()
         sessionID = UUID()
         layoutRevision = 0
@@ -135,6 +162,8 @@ final class HomeModel {
         resetDashboardSync()
         startupError = nil
         server = nil
+        remoteAccess = nil
+        setEndpoint(nil)
         accessoryUsage = [:]
         resetEntityStates()
         pending = []
@@ -144,7 +173,7 @@ final class HomeModel {
         link = .checking
         if let previous, let oauth = previous.oauth {
             let session = sessionID
-            do { try await HomeAssistantAuthorization.revoke(server: previous.url, session: oauth) }
+            do { try await HomeAssistantAuthorization.revoke(server: previousEndpoint ?? previous.url, session: oauth) }
             catch {
                 if sessionID == session {
                     startupError = String(localized: "Signed out on this device. To revoke the session on Home Assistant, remove it in your profile’s Security settings.")
@@ -159,11 +188,13 @@ final class HomeModel {
         resetServiceCatalog()
         resetLightEdits()
         resetEntityStates()
-        self.credentials = credentials
+        self.credentials = credentials.oauth == nil ? nil : credentials
         dashboardStorageID = credentials.dashboardStorageID
         tokenRefresh?.cancel()
         tokenRefresh = nil
         server = credentials.url
+        remoteAccess = credentials.remoteAccess
+        setEndpoint(remoteAccess == nil ? credentials.url : nil)
         startupError = nil
         refreshID = nil
         hasLiveStates = false
@@ -198,8 +229,9 @@ final class HomeModel {
         if let serviceCatalogTask { return try await serviceCatalogTask.value }
 
         let session = sessionID
+        let route = endpointRevision
         let task = Task {
-            defer { if session == sessionID { serviceCatalogTask = nil } }
+            defer { if session == sessionID, route == endpointRevision { serviceCatalogTask = nil } }
             let catalog = try await withClient { try await $0.services() }
             guard session == sessionID, !Task.isCancelled else { return }
             serviceCatalog = catalog
@@ -227,8 +259,9 @@ final class HomeModel {
         guard credentials != nil else { return }
         if let catalogTask { return await catalogTask.value }
         let session = sessionID
+        let route = endpointRevision
         let task = Task {
-            defer { if session == sessionID { catalogTask = nil } }
+            defer { if session == sessionID, route == endpointRevision { catalogTask = nil } }
             catalogError = nil
             do {
                 let states = try await withClient { try await $0.states() }
@@ -484,6 +517,7 @@ final class HomeModel {
     @discardableResult
     private func runCommand(named name: String, session: UUID,
                             _ operation: (HomeAssistantClient) async throws -> [Entity]) async -> Bool {
+        let route = endpointRevision
         do {
             let revision = liveStateRevision
             let changed = try await withClient(operation)
@@ -498,8 +532,10 @@ final class HomeModel {
             }
             link = .online
             return true
+        } catch is CancellationError {
+            return false
         } catch {
-            guard session == sessionID, !needsSignIn else { return false }
+            guard session == sessionID, route == endpointRevision, !needsSignIn else { return false }
             commandError = String(localized: "\(name): \(error.localizedDescription)")
             await refresh()
             return false
@@ -508,19 +544,27 @@ final class HomeModel {
 
     private func withClient<T>(_ operation: (HomeAssistantClient) async throws -> T) async throws -> T {
         let session = sessionID
-        let original = try await authorizedCredentials()
+        guard let endpoint else { throw CancellationError() }
+        let route = endpointRevision
+        var original = try await authorizedCredentials()
         try Task.checkCancellation()
-        guard session == sessionID else { throw CancellationError() }
+        guard session == sessionID, route == endpointRevision else { throw CancellationError() }
+        original.url = endpoint
         do {
-            return try await operation(HomeAssistantClient(credentials: original))
+            let result = try await operation(HomeAssistantClient(credentials: original))
+            guard session == sessionID, route == endpointRevision else { throw CancellationError() }
+            return result
         } catch HomeAssistantError.invalidAccessToken where original.oauth != nil {
             // A 401 rejects the request before any device command can run. Don't retry a 403.
-            guard session == sessionID else { throw CancellationError() }
+            guard session == sessionID, route == endpointRevision else { throw CancellationError() }
             try Task.checkCancellation()
-            let fresh = try await authorizedCredentials(rejecting: original.token)
+            var fresh = try await authorizedCredentials(rejecting: original.token)
             try Task.checkCancellation()
-            guard session == sessionID else { throw CancellationError() }
-            return try await operation(HomeAssistantClient(credentials: fresh))
+            guard session == sessionID, route == endpointRevision else { throw CancellationError() }
+            fresh.url = endpoint
+            let result = try await operation(HomeAssistantClient(credentials: fresh))
+            guard session == sessionID, route == endpointRevision else { throw CancellationError() }
+            return result
         }
     }
 
@@ -530,17 +574,23 @@ final class HomeModel {
         guard let oauth = stored.oauth, oauth.expiresAt <= .now || token == stored.token else { return stored }
 
         let session = sessionID
+        guard let endpoint else { throw CancellationError() }
+        let route = endpointRevision
         let task = Task {
             defer { if session == sessionID { tokenRefresh = nil } }
             do {
-                var updated = try await HomeAssistantAuthorization.refresh(server: stored.url, session: oauth)
+                var updated = try await HomeAssistantAuthorization.refresh(server: endpoint, session: oauth)
+                updated.url = stored.url
+                updated.remoteAccess = stored.remoteAccess
                 updated.dashboardStorageID = stored.dashboardStorageID
                 guard session == sessionID else { throw CancellationError() }
                 try CredentialStore.save(updated)
                 credentials = updated
                 return updated
             } catch HomeAssistantError.signInRequired {
-                guard session == sessionID else { throw CancellationError() }
+                guard session == sessionID, route == endpointRevision else { throw CancellationError() }
+                // A mistyped remote address may point to a different Home Assistant instance.
+                guard endpoint == stored.url else { throw HomeAssistantError.signInRequired }
                 try CredentialStore.remove()
                 credentials = nil
                 resetServiceCatalog()

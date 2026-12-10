@@ -14,6 +14,7 @@ struct BoughlineApp: App {
 private struct DashboardView: View {
     let model: HomeModel
     @Environment(\.scenePhase) private var scenePhase
+    @State private var wifi = HomeWiFiAccess()
     @State private var sheet: Sheet?
     @State private var jump: DashboardJump?
     @State private var isSearchTabSelected = false
@@ -30,9 +31,15 @@ private struct DashboardView: View {
         var id: Self { self }
     }
 
+    private struct WiFiTaskKey: Equatable {
+        let remoteAccess: RemoteAccess
+        let hasPreciseAccess: Bool
+    }
+
     private struct MonitorKey: Equatable {
         let active: Bool
         let session: UUID
+        let endpointRevision: Int
         let scope: EntityScope
         let searchAccessory: Entity.ID?
     }
@@ -40,6 +47,7 @@ private struct DashboardView: View {
     private struct SessionTaskKey: Equatable {
         let active: Bool
         let session: UUID
+        let endpointRevision: Int
     }
 
     private struct TabViewIdentity: Hashable {
@@ -65,24 +73,50 @@ private struct DashboardView: View {
     }
 
     var body: some View {
-        let homeActive = scenePhase == .active && !isSearchTabSelected && model.dashboard.selectedTab?.isHome == true
-        let recommendationDiscovery = SessionTaskKey(active: homeActive, session: model.sessionID)
-        let monitor = MonitorKey(active: scenePhase == .active,
-                                 session: model.sessionID,
+        let wifiTask = scenePhase == .active ? model.remoteAccess.map {
+            WiFiTaskKey(remoteAccess: $0, hasPreciseAccess: wifi.hasPreciseAccess)
+        } : nil
+        let connectionActive = scenePhase == .active && model.endpoint != nil
+        let endpointRevision = model.endpointRevision
+        let homeActive = connectionActive && !isSearchTabSelected && model.dashboard.selectedTab?.isHome == true
+        let recommendationDiscovery = SessionTaskKey(active: homeActive, session: model.sessionID,
+                                                      endpointRevision: endpointRevision)
+        let monitor = MonitorKey(active: connectionActive,
+                                 session: model.sessionID, endpointRevision: endpointRevision,
                                  scope: liveScope, searchAccessory: searchAccessoryID)
         let nameIDs = monitor.active && !isSearchTabSelected && model.hasStateSnapshot
             ? Set(model.entities.keys.filter { monitor.scope.contains($0) }) : []
         let discovery = SessionTaskKey(active: monitor.active && (isEditingDashboard || isSearchTabSelected),
-                                       session: monitor.session)
+                                       session: monitor.session, endpointRevision: endpointRevision)
         let sync = SessionTaskKey(
             active: monitor.active && model.dashboardSync != nil && !model.needsSignIn && !isEditingDashboard,
-            session: monitor.session
+            session: monitor.session, endpointRevision: endpointRevision
         )
         ZStack {
             if model.server != nil, let selected = model.dashboard.selectedTab {
                 tabs(selected: selected.id)
             } else {
                 onboarding
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active, model.remoteAccess != nil {
+                model.setEndpoint(nil)
+            }
+        }
+        .task(id: wifiTask) {
+            guard let wifiTask, !Task.isCancelled else { return }
+            guard wifiTask.hasPreciseAccess, !wifiTask.remoteAccess.homeWiFi.isEmpty else {
+                model.setEndpoint(wifiTask.remoteAccess.preferRemoteWithoutWiFi == true ? wifiTask.remoteAccess.url : model.server)
+                return
+            }
+            // Switching between Wi-Fi networks can leave the network path unchanged.
+            while !Task.isCancelled {
+                let name = await wifi.currentName()
+                guard !Task.isCancelled, wifi.hasPreciseAccess,
+                      model.remoteAccess == wifiTask.remoteAccess else { return }
+                model.setEndpoint(name == wifiTask.remoteAccess.homeWiFi ? model.server : wifiTask.remoteAccess.url)
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
             }
         }
         .task(id: monitor) {
@@ -103,7 +137,7 @@ private struct DashboardView: View {
         .task(id: discovery) {
             if discovery.active { await model.discoverEntities() }
         }
-        .onChange(of: model.needsSignIn) { _, expired in
+        .onChange(of: model.needsSignIn, initial: true) { _, expired in
             if expired, sheet == nil { sheet = .connection }
         }
         .onChange(of: model.sessionID) {
@@ -113,7 +147,7 @@ private struct DashboardView: View {
         }
         .sheet(item: $sheet, onDismiss: placePendingEntity) { route in
             switch route {
-            case .connection: ConnectionView(model: model)
+            case .connection: ConnectionView(model: model, wifi: wifi)
             case .sync: DashboardSyncView(model: model)
             case .editor: DashboardEditor(model: model)
             case let .editTab(id): DashboardEditor(model: model, startTab: id)

@@ -1,6 +1,19 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Allow Wi-Fi detection": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "WLAN-Erkennung erlauben"}}}},
+    "Sign in using Home URL": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Mit der URL für zu Hause anmelden"}}}},
+    "Sign in using Remote URL": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Mit der URL für den Fernzugriff anmelden"}}}},
+    "Enter an HTTPS URL for the same Home Assistant server. If you’re away, sign in using the remote URL. Add your home Wi-Fi name here at any time and allow Precise Location for automatic switching.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Gib eine HTTPS-URL für denselben Home Assistant-Server ein. Melde dich unterwegs über die URL für den Fernzugriff an. Den Namen deines Heim-WLANs kannst du jederzeit hier ergänzen. Erlaube den genauen Standort für den automatischen Wechsel."}}}},
+    "This server doesn’t advertise secure browser sign-in. Update Home Assistant to sign in.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Dieser Server bietet keine sichere Browser-Anmeldung an. Aktualisiere Home Assistant, um dich anzumelden."}}}},
+    "Home Assistant didn’t complete sign-in. Try again.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Home Assistant hat die Anmeldung nicht abgeschlossen. Versuche es erneut."}}}},
+    "Home URL": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "URL für zu Hause"}}}},
+    "Remote access": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Fernzugriff"}}}},
+    "Remote URL": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "URL für den Fernzugriff"}}}},
+    "Home Wi-Fi name": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Name des Heim-WLANs"}}}},
+    "Use current Wi-Fi": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Aktuelles WLAN verwenden"}}}},
+    "Save remote access": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Fernzugriff speichern"}}}},
+    "Join your home Wi-Fi and allow Precise Location to read its name.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Verbinde dich mit deinem Heim-WLAN und erlaube den genauen Standort, damit Boughline den WLAN-Namen lesen kann."}}}},
     "Collection tomorrow": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Abholung morgen" } } } },
     "Collection today": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "Abholung heute" } } } },
     "%@ · ETA %@": { "localizations": { "de": { "stringUnit": { "state": "translated", "value": "%1$@ · Fertig um %2$@" } } } },
@@ -749,16 +762,6 @@
         }
       }
     },
-    "Create a long-lived access token under Profile → Security in Home Assistant." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erstelle in Home Assistant unter „Profil → Sicherheit“ ein langlebiges Zugriffstoken."
-          }
-        }
-      }
-    },
     "Create sharing code" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1009,17 +1012,6 @@
         }
       }
     },
-    "Enter a long-lived access token from your Home Assistant profile." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib ein langlebiges Zugriffstoken aus deinem Home Assistant-Profil ein."
-          }
-        }
-      }
-    },
     "Enter a valid JSON value for %@." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1211,24 +1203,13 @@
         }
       }
     },
-    "Home Assistant didn’t complete sign-in. Try again, or use a long-lived access token." : {
+    "Home Assistant refused access. Check your account permissions and sign in again." : {
       "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Home Assistant hat die Anmeldung nicht abgeschlossen. Versuche es erneut oder verwende ein langlebiges Zugriffstoken."
-          }
-        }
-      }
-    },
-    "Home Assistant refused access. Check that the token is valid and has permission." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Home Assistant hat den Zugriff verweigert. Prüfe, ob das Token gültig ist und die nötigen Berechtigungen hat."
+            "value" : "Home Assistant hat den Zugriff verweigert. Prüfe die Berechtigungen deines Kontos und melde dich erneut an."
           }
         }
       }
@@ -1385,16 +1366,6 @@
         }
       }
     },
-    "Leave this blank to keep the current token for this URL." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lass dieses Feld leer, um das aktuelle Zugriffstoken für diese URL beizubehalten."
-          }
-        }
-      }
-    },
     "Light color" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1457,17 +1428,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Räume werden geladen …"
-          }
-        }
-      }
-    },
-    "Long-lived access token" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Langlebiges Zugriffstoken"
           }
         }
       }
@@ -2094,17 +2054,6 @@
         }
       }
     },
-    "Save connection" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbindung speichern"
-          }
-        }
-      }
-    },
     "Save dashboard" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2611,17 +2560,6 @@
         }
       }
     },
-    "This server doesn’t advertise secure browser sign-in. Update Home Assistant or use a long-lived access token." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Server meldet keine Unterstützung für die sichere Anmeldung im Browser. Aktualisiere Home Assistant oder verwende ein langlebiges Zugriffstoken."
-          }
-        }
-      }
-    },
     "Tile name" : {
       "localizations" : {
         "de" : {
@@ -2773,17 +2711,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wähle einen Zeitstempel oder einen Sensor für die Restdauer. Mit Startzeit zeigt der Balken den gesamten Verlauf, sonst nur das eingestellte Zeitfenster vor der Zielzeit."
-          }
-        }
-      }
-    },
-    "Use an access token" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zugriffstoken verwenden"
           }
         }
       }

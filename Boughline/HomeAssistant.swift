@@ -3,10 +3,11 @@ import Network
 import Security
 
 struct ServerCredentials: Codable, Equatable, Sendable {
-    let url: URL
+    var url: URL
     let token: String
     var oauth: OAuthSession? = nil
     var dashboardStorageID: UUID? = nil
+    var remoteAccess: RemoteAccess? = nil
 }
 
 enum ServerAddress {
@@ -46,7 +47,7 @@ enum ServerAddress {
 }
 
 enum HomeAssistantError: LocalizedError {
-    case invalidAddress, httpsRequired, missingToken, invalidAccessToken, unauthorized, redirect, unexpectedResponse
+    case invalidAddress, httpsRequired, invalidAccessToken, unauthorized, redirect, unexpectedResponse
     case oauthUnsupported, invalidCallback, signInRejected, signInRequired
     case roomLookupFailed
     case actionUnavailable, invalidActionParameters, actionParameterRequired(String), invalidActionJSON(String)
@@ -56,11 +57,10 @@ enum HomeAssistantError: LocalizedError {
         switch self {
         case .invalidAddress: String(localized: "Enter a Home Assistant URL that starts with http:// or https://. Don't include /api.")
         case .httpsRequired: String(localized: "Use HTTPS for addresses outside your local network.")
-        case .missingToken: String(localized: "Enter a long-lived access token from your Home Assistant profile.")
-        case .invalidAccessToken, .unauthorized: String(localized: "Home Assistant refused access. Check that the token is valid and has permission.")
-        case .oauthUnsupported: String(localized: "This server doesn’t advertise secure browser sign-in. Update Home Assistant or use a long-lived access token.")
+        case .invalidAccessToken, .unauthorized: String(localized: "Home Assistant refused access. Check your account permissions and sign in again.")
+        case .oauthUnsupported: String(localized: "This server doesn’t advertise secure browser sign-in. Update Home Assistant to sign in.")
         case .invalidCallback: String(localized: "Home Assistant’s sign-in response didn’t match this request. Try signing in again.")
-        case .signInRejected: String(localized: "Home Assistant didn’t complete sign-in. Try again, or use a long-lived access token.")
+        case .signInRejected: String(localized: "Home Assistant didn’t complete sign-in. Try again.")
         case .signInRequired: String(localized: "Your Home Assistant session has ended. Sign in again to control your devices.")
         case .redirect: String(localized: "The server redirected the request. Enter the final Home Assistant URL and try again.")
         case .unexpectedResponse: String(localized: "The server didn't return Home Assistant data. Check the URL.")

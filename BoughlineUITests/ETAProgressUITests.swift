@@ -8,10 +8,8 @@ extension BoughlineUITests {
         let app = XCUIApplication()
         defer { app.terminate() }
         launchWithoutConnection(app)
-        fillConnection(app, address: server.address, token: FixtureServer.token)
-        app.buttons["Connect"].tap()
+        signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        dismissPasswordPrompt(in: app)
 
         editCurrentTab(in: app)
         press("edit-section-Accessories", in: app)
