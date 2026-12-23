@@ -6,6 +6,10 @@ Boughline is a native SwiftUI dashboard for Home Assistant. The iOS app and the 
 
 Open `Boughline.xcodeproj` and run the `Boughline` scheme using Xcode with the iOS 27 SDK or later. Boughline supports iOS 27 and later. Sign in to your Home Assistant server from the app to create and use your dashboard.
 
+### TestFlight
+
+Run `scripts/testflight.sh` to archive the app and upload it to App Store Connect. The script signs and uploads with the Apple ID signed in to Xcode (team `S7245DPLBK`). App Store Connect sets each upload's build number above the latest one. The app record for `dev.riesinger.boughline` must exist in App Store Connect. Processed builds appear in TestFlight after a few minutes.
+
 ## Dashboard sync with HACS
 
 The integration requires Home Assistant 2026.12.0 or later.
