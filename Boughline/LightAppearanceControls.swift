@@ -96,7 +96,7 @@ struct LightAppearanceControls: View {
     ]
 }
 
-private extension LightRGB {
+extension LightRGB {
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)
 
     var color: Color {

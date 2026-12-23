@@ -2,33 +2,61 @@ import SwiftUI
 
 @main
 struct BoughlineApp: App {
-    @State private var model = HomeModel()
+    @State private var model: HomeModel
+    @State private var store: LovelaceStore
+    @State private var wallpaper = WallpaperStore()
+
+    init() {
+        let model = HomeModel()
+        _model = State(initialValue: model)
+        _store = State(initialValue: LovelaceStore(model: model))
+    }
 
     var body: some Scene {
         WindowGroup {
-            DashboardView(model: model)
+            RootView(model: model, store: store)
+                .environment(wallpaper)
         }
     }
 }
 
-private struct DashboardView: View {
+/// A page pushed onto a tab: a dashboard subview or a Home Assistant page in the web frontend.
+private enum PageRoute: Hashable {
+    case subview(dashboard: String, view: String)
+    case web(String)
+}
+
+private struct RootView: View {
     let model: HomeModel
+    let store: LovelaceStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var wifi = HomeWiFiAccess()
+    @Environment(WallpaperStore.self) private var wallpaper
     @State private var sheet: Sheet?
-    @State private var jump: DashboardJump?
+    @State private var page: PageRoute?
     @State private var isSearchTabSelected = false
-    @State private var pendingPlacement: (id: Entity.ID, placement: DashboardEntityPlacement, destination: DashboardDestination)?
+    @State private var confirmation: PendingAction?
 
     private enum RootTab: Hashable {
-        case dashboard(DashboardTab.ID)
+        case view(String)
+        case web
         case search
     }
 
     private enum Sheet: Hashable, Identifiable {
-        case connection, sync, editor, editTab(DashboardTab.ID)
-        case accessory(Entity.ID, name: String?, modeEntityID: Entity.ID?, fromSearch: Bool)
+        case connection
+        case profile
+        case notifications
+        case accessory(Entity.ID, name: String?, fromSearch: Bool)
         var id: Self { self }
+    }
+
+    private struct PendingAction: Identifiable {
+        let id = UUID()
+        let action: LovelaceAction
+        let entity: Entity.ID?
+        let name: String
     }
 
     private struct WiFiTaskKey: Equatable {
@@ -50,26 +78,72 @@ private struct DashboardView: View {
         let endpointRevision: Int
     }
 
+    private struct StateCacheKey: Equatable {
+        let session: UUID
+        let revision: Int
+    }
+
+    private struct TranslationTaskKey: Equatable {
+        let configuration: SessionTaskKey
+        let ids: Set<Entity.ID>
+    }
+
+    private struct VacuumMapKey: Equatable {
+        let configuration: SessionTaskKey
+        let accessory: Entity.ID?
+    }
+
     private struct TabViewIdentity: Hashable {
         let session: UUID
-        let layout: Int
+        let revision: Int
+        let dashboard: String
     }
 
     private var searchAccessoryID: Entity.ID? {
-        if case let .accessory(id, _, _, true) = sheet { return id }
+        if case let .accessory(id, _, true) = sheet { return id }
         return nil
     }
 
-    private var liveScope: EntityScope {
-        if isSearchTabSelected { return EntityScope(ids: searchAccessoryID.map { [$0] } ?? []) }
-        return model.dashboardScope
+    private var visibleViews: [LovelaceView] {
+        store.dashboard?.visibleViews(for: store.user).filter { !$0.isSubview } ?? []
     }
 
-    private var isEditingDashboard: Bool {
-        switch sheet {
-        case .editor, .editTab: true
-        default: false
+    private var selectedView: LovelaceView? {
+        let views = visibleViews
+        let id = store.selectedViews[store.selectedDashboard]
+        return views.first { $0.id == id } ?? views.first
+    }
+
+    private var pagedView: LovelaceView? {
+        if case let .subview(dashboard, id) = page, dashboard == store.selectedDashboard {
+            return store.dashboard?.views.first { $0.id == id }
         }
+        return nil
+    }
+
+    private var namedEntities: Set<Entity.ID> {
+        guard !isSearchTabSelected, page == nil || pagedView != nil else { return [] }
+        return (pagedView ?? selectedView)?.structuredNameEntities ?? []
+    }
+
+    private var accessoryID: Entity.ID? {
+        if case let .accessory(id, _, _) = sheet { return id }
+        return nil
+    }
+
+    /// Stream only the entities in the view on screen and the accessory opened from Search,
+    /// plus the map of a vacuum whose sheet is open.
+    private var liveScope: EntityScope {
+        var scope: EntityScope
+        if isSearchTabSelected {
+            scope = EntityScope(ids: searchAccessoryID.map { [$0] } ?? [])
+        } else if case .web = page {
+            scope = EntityScope()
+        } else {
+            scope = (pagedView ?? selectedView)?.entityScope ?? EntityScope()
+        }
+        if let accessoryID, let maps = model.vacuumMaps[accessoryID] { scope.ids.formUnion(maps) }
+        return scope
     }
 
     var body: some View {
@@ -78,28 +152,30 @@ private struct DashboardView: View {
         } : nil
         let connectionActive = scenePhase == .active && model.endpoint != nil
         let endpointRevision = model.endpointRevision
-        let homeActive = connectionActive && !isSearchTabSelected && model.dashboard.selectedTab?.isHome == true
-        let recommendationDiscovery = SessionTaskKey(active: homeActive, session: model.sessionID,
-                                                      endpointRevision: endpointRevision)
-        let monitor = MonitorKey(active: connectionActive,
-                                 session: model.sessionID, endpointRevision: endpointRevision,
+        let monitor = MonitorKey(active: connectionActive, session: model.sessionID, endpointRevision: endpointRevision,
                                  scope: liveScope, searchAccessory: searchAccessoryID)
-        let nameIDs = monitor.active && !isSearchTabSelected && model.hasStateSnapshot
-            ? Set(model.entities.keys.filter { monitor.scope.contains($0) }) : []
-        let discovery = SessionTaskKey(active: monitor.active && (isEditingDashboard || isSearchTabSelected),
+        let configuration = SessionTaskKey(active: connectionActive && !model.needsSignIn, session: model.sessionID,
+                                           endpointRevision: endpointRevision)
+        let discovery = SessionTaskKey(active: monitor.active && isSearchTabSelected,
                                        session: monitor.session, endpointRevision: endpointRevision)
-        let sync = SessionTaskKey(
-            active: monitor.active && model.dashboardSync != nil && !model.needsSignIn && !isEditingDashboard,
-            session: monitor.session, endpointRevision: endpointRevision
-        )
         ZStack {
-            if model.server != nil, let selected = model.dashboard.selectedTab {
-                tabs(selected: selected.id)
-            } else {
+            if model.server == nil {
                 onboarding
+            } else if let dashboard = store.dashboard {
+                tabs(dashboard)
+            } else {
+                loading
             }
         }
+        .onChange(of: model.sessionID, initial: true) {
+            store.activate()
+            page = nil
+            isSearchTabSelected = false
+            // They show the previous session's user and notifications.
+            if sheet == .profile || sheet == .notifications { sheet = nil }
+        }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.markStatesStale() }
             if phase != .active, model.remoteAccess != nil {
                 model.setEndpoint(nil)
             }
@@ -119,98 +195,107 @@ private struct DashboardView: View {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
             }
         }
+        .task(id: configuration) {
+            if configuration.active { await store.refresh() }
+        }
         .task(id: monitor) {
             guard monitor.active, model.server != nil else { return }
             await model.monitor(scope: monitor.scope, searchAccessory: monitor.searchAccessory)
         }
-        .task(id: nameIDs) {
-            await model.loadEntityNames(for: nameIDs)
-        }
-        .task(id: recommendationDiscovery) {
-            if recommendationDiscovery.active, model.recommendationSources == nil {
-                await model.discoverRecommendationSources()
-            }
-        }
-        .task(id: sync) {
-            if sync.active { await model.monitorDashboardSync() }
-        }
         .task(id: discovery) {
             if discovery.active { await model.discoverEntities() }
+        }
+        .task(id: TranslationTaskKey(configuration: configuration, ids: namedEntities)) {
+            // Names composed from device, area or floor need Home Assistant's registries.
+            if configuration.active, !namedEntities.isEmpty { await model.loadNameRegistry(for: namedEntities) }
+        }
+        .task(id: StateCacheKey(session: model.sessionID, revision: store.revision)) {
+            // Forget cached states of entities that no dashboard shows anymore.
+            guard !store.dashboards.isEmpty else { return }
+            let ids = store.dashboards.values.reduce(into: Set<Entity.ID>()) { ids, dashboard in
+                for view in dashboard.views { ids.formUnion(view.entityScope.ids) }
+            }
+            model.pruneStates(keeping: ids)
+        }
+        .task(id: TranslationTaskKey(configuration: configuration, ids: monitor.scope.ids)) {
+            // Home Assistant's state names: once per session, plus integration-specific names for the entities on screen.
+            if configuration.active { await model.loadStateTranslations(for: monitor.scope.ids) }
+        }
+        .task(id: VacuumMapKey(configuration: configuration, accessory: accessoryID)) {
+            guard configuration.active, let id = accessoryID, id.hasPrefix("vacuum.") else { return }
+            await model.loadVacuumMaps(for: id, hints: store.vacuumMapHints(for: id))
         }
         .onChange(of: model.needsSignIn, initial: true) { _, expired in
             if expired, sheet == nil { sheet = .connection }
         }
-        .onChange(of: model.sessionID) {
-            jump = nil
-            isSearchTabSelected = false
-            pendingPlacement = nil
-        }
-        .sheet(item: $sheet, onDismiss: placePendingEntity) { route in
+        .sheet(item: $sheet) { route in
             switch route {
             case .connection: ConnectionView(model: model, wifi: wifi)
-            case .sync: DashboardSyncView(model: model)
-            case .editor: DashboardEditor(model: model)
-            case let .editTab(id): DashboardEditor(model: model, startTab: id)
-            case let .accessory(id, name, modeEntityID, fromSearch):
-                AccessoryDetail(model: model, id: id, name: name, modeEntityID: modeEntityID,
-                                addToDashboard: fromSearch ? { destination, placement in
-                                    pendingPlacement = (id, placement, destination)
-                                    sheet = nil
-                                } : nil)
+            case .profile:
+                ProfileView(model: model, store: store, wifi: wifi) { path in
+                    sheet = nil
+                    page = .web(path)
+                }
+            case .notifications:
+                NotificationsView(model: model) { path in
+                    sheet = nil
+                    navigate(to: path)
+                }
+                .presentationDetents([.medium, .large])
+                .commandErrorAlert(model)
+            case let .accessory(id, name, fromSearch):
+                AccessoryDetail(model: model, id: id, name: name, showsAllActions: fromSearch)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .commandErrorAlert(model)
             }
         }
+        .alert(confirmation?.action.confirmation.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Are you sure?"),
+               isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+               presenting: confirmation) { pending in
+            Button("Cancel", role: .cancel) {}
+            Button("Continue") { perform(pending.action, entity: pending.entity, name: pending.name) }
+        }
         .commandErrorAlert(model, enabled: sheet == nil)
     }
 
-    private func tabs(selected: DashboardTab.ID) -> some View {
-        TabView(selection: Binding<RootTab>(
-            get: { isSearchTabSelected ? .search : .dashboard(selected) },
+    // MARK: Tabs
+
+    private func tabs(_ dashboard: LovelaceDashboard) -> some View {
+        let selected = selectedView
+        return TabView(selection: Binding<RootTab>(
+            get: {
+                if isSearchTabSelected { return .search }
+                if dashboard.isGenerated { return .web }
+                return selected.map { .view($0.id) } ?? .web
+            },
             set: { tab in
+                page = nil
                 switch tab {
-                case .search:
-                    isSearchTabSelected = true
-                    jump = nil
-                case let .dashboard(id):
+                case .search: isSearchTabSelected = true
+                case .web: isSearchTabSelected = false
+                case let .view(id):
                     isSearchTabSelected = false
-                    if model.dashboard.selectedTab?.id != id { jump = nil }
-                    model.select(id)
+                    store.selectView(id)
                 }
             }
         )) {
-            ForEach(model.dashboard.tabs) { tab in
-                Tab(tab.name, systemImage: tab.icon, value: RootTab.dashboard(tab.id)) {
-                    NavigationStack {
-                        DashboardPage(model: model, tabID: tab.id, jump: $jump,
-                                      recommendationsActive: scenePhase == .active && !isSearchTabSelected && selected == tab.id) {
-                            sheet = .editTab(tab.id)
-                        } showAccessory: { id, name, modeEntityID in
-                            model.recordAccessoryUse(id)
-                            sheet = .accessory(id, name: name, modeEntityID: modeEntityID, fromSearch: false)
-                        } openLink: { destination in
-                            jump = DashboardJump(destination: destination)
-                            model.select(destination.tabID)
-                        }
-                        .navigationBarTitleDisplayMode(.large)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Menu {
-                                    Button("Edit this tab", systemImage: "square.and.pencil") { sheet = .editTab(tab.id) }
-                                    Button("Edit dashboard", systemImage: "square.grid.2x2") { sheet = .editor }
-                                    Button {
-                                        sheet = .sync
-                                    } label: {
-                                        Label("Dashboard sync", systemImage: model.dashboardConflict == nil
-                                              ? "arrow.trianglehead.clockwise" : "exclamationmark.triangle")
-                                    }
-                                    Button("Connection settings", systemImage: "gearshape") { sheet = .connection }
-                                } label: {
-                                    Label("Dashboard options", systemImage: "ellipsis")
-                                        .labelStyle(.iconOnly)
-                                }
-                            }
+            if dashboard.isGenerated || visibleViews.isEmpty {
+                Tab(store.dashboardTitle, systemImage: "house", value: RootTab.web) {
+                    stack(isActive: !isSearchTabSelected) {
+                        HomeAssistantWebPage(model: model, path: "/\(dashboard.urlPath)") { sheet = .connection }
+                            .navigationTitle(store.dashboardTitle)
+                            .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
+            } else {
+                ForEach(Array(visibleViews.enumerated()), id: \.element.id) { offset, view in
+                    let symbol = MaterialIcon.symbol(for: view.icon) ?? (offset == 0 ? "house" : "rectangle.grid.2x2")
+                    Tab(view.displayTitle(dashboard: dashboard), systemImage: symbol, value: RootTab.view(view.id)) {
+                        stack(isActive: !isSearchTabSelected && selected?.id == view.id) {
+                            viewPage(view, in: dashboard)
+                                .navigationTitle(view.displayTitle(dashboard: dashboard))
+                                .navigationBarTitleDisplayMode(.large)
                         }
                     }
                 }
@@ -218,24 +303,209 @@ private struct DashboardView: View {
             Tab(value: RootTab.search, role: .search) {
                 EntitySearchView(model: model) { id in
                     model.prepareSearchAccessory(id)
-                    model.recordAccessoryUse(id)
-                    sheet = .accessory(id, name: nil, modeEntityID: nil, fromSearch: true)
+                    sheet = .accessory(id, name: nil, fromSearch: true)
                 }
             }
         }
         .tabViewStyle(.tabBarOnly)
         .tabViewSearchActivation(.searchTabSelection)
-        // Native tabs retain their page hosts. Recreate them after a layout commit, not a state refresh.
-        .id(TabViewIdentity(session: model.sessionID, layout: model.layoutRevision))
+        // Native tabs retain their page hosts. Recreate them when Home Assistant returns a new configuration.
+        .id(TabViewIdentity(session: model.sessionID, revision: store.revision, dashboard: store.selectedDashboard))
     }
 
-    private func placePendingEntity() {
-        guard let pending = pendingPlacement else { return }
-        pendingPlacement = nil
-        // A layout commit replaces the native tabs. Wait for the Search sheet to finish dismissing first.
-        guard model.addEntity(pending.id, as: pending.placement, to: pending.destination) else { return }
-        jump = DashboardJump(destination: pending.destination)
-        isSearchTabSelected = false
+    /// Each tab has its own navigation stack. Only the visible one presents pushed pages.
+    private func stack<Content: View>(isActive: Bool, @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack {
+            content()
+                .toolbar { toolbarItems }
+                .navigationDestination(item: Binding(
+                    get: { isActive ? page : nil },
+                    set: { page = $0 }
+                )) { route in
+                    destination(route)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: PageRoute) -> some View {
+        switch route {
+        case let .subview(dashboardPath, id):
+            if let dashboard = store.dashboards[dashboardPath], let view = dashboard.views.first(where: { $0.id == id }) {
+                viewPage(view, in: dashboard)
+                    .navigationTitle(view.displayTitle(dashboard: dashboard))
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        case let .web(path):
+            HomeAssistantWebPage(model: model, path: path) { sheet = .connection }
+                .navigationTitle(webTitle(for: path))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .tabBar)
+                // Edits in the frontend can change the dashboard configuration.
+                .onDisappear { Task { await store.refresh() } }
+        }
+    }
+
+    @ViewBuilder
+    private func viewPage(_ view: LovelaceView, in dashboard: LovelaceDashboard) -> some View {
+        let webPath = "/\(dashboard.urlPath)/\(view.path ?? String(view.index))"
+        if view.isNative {
+            LovelaceViewPage(view: view, model: model, user: store.user) { action, entity, name in
+                run(action, entity: entity, name: name)
+            } openInWeb: {
+                page = .web(webPath)
+            } refresh: {
+                async let states: Void = model.refresh()
+                async let configuration: Void = store.refresh()
+                _ = await (states, configuration)
+            }
+        } else {
+            HomeAssistantWebPage(model: model, path: webPath) { sheet = .connection }
+        }
+    }
+
+    private func webTitle(for path: String) -> String {
+        guard let route = HomeAssistantRoute(path: path) else { return "" }
+        if let panel = store.panels.first(where: { $0.urlPath == route.panel }) { return panel.displayTitle }
+        return ""
+    }
+
+    /// Notifications and Profile, which the web sidebar pins to its footer, sit beside the options menu.
+    /// Home Assistant's Settings live in Profile.
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        let unread = model.notifications.count
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Notifications", systemImage: "bell") { sheet = .notifications }
+                .badge(unread)
+                .accessibilityIdentifier("toolbar-notifications")
+                .accessibilityValue(unread > 0 ? Text("\(unread) notifications") : Text(verbatim: ""))
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { sheet = .profile } label: {
+                // The user's own picture, as in the frontend's sidebar.
+                EntityPicture(model: model, path: store.person?.picturePath, size: 30) {
+                    Image(systemName: "person.crop.circle")
+                }
+            }
+            .accessibilityLabel(Text("Profile"))
+            .accessibilityIdentifier("toolbar-profile")
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) { optionsMenu }
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            if store.dashboardPanels.count > 1 {
+                Picker("Dashboard", selection: Binding(
+                    get: { store.selectedDashboard },
+                    set: { path in
+                        page = nil
+                        Task { await store.selectDashboard(path) }
+                    }
+                )) {
+                    ForEach(store.dashboardPanels) { panel in
+                        Label(panel.displayTitle, systemImage: panel.symbol).tag(panel.urlPath)
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+            Section {
+                ForEach(store.otherPanels.filter { !["config", "profile"].contains($0.urlPath) }) { panel in
+                    Button(panel.displayTitle, systemImage: panel.symbol) { page = .web("/\(panel.urlPath)") }
+                }
+            }
+            Section {
+                if store.user?.isAdmin == true, store.dashboard?.isGenerated == false {
+                    Button("Edit dashboard", systemImage: "square.and.pencil") {
+                        let view = (pagedView ?? selectedView).map { $0.path ?? String($0.index) } ?? ""
+                        page = .web("/\(store.selectedDashboard)/\(view)?edit=1")
+                    }
+                }
+            }
+        } label: {
+            Label("Dashboard options", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+        }
+    }
+
+    // MARK: Actions
+
+    private func run(_ action: LovelaceAction, entity: Entity.ID?, name: String) {
+        if action.confirmation != nil {
+            confirmation = PendingAction(action: action, entity: entity, name: name)
+        } else {
+            perform(action, entity: entity, name: name)
+        }
+    }
+
+    private func perform(_ action: LovelaceAction, entity: Entity.ID?, name: String) {
+        switch action.kind {
+        case let .moreInfo(target):
+            if let id = target ?? entity { sheet = .accessory(id, name: target == nil ? name : nil, fromSearch: false) }
+        case .toggle:
+            if let entity { Task { await model.toggle(entity) } }
+        case let .navigate(path):
+            navigate(to: path)
+        case let .url(address):
+            if address.hasPrefix("/") { navigate(to: address) }
+            else if let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") { openURL(url) }
+        case let .perform(service, data, target):
+            Task { await model.perform(service, data: data, target: target, name: name) }
+        case .none, .unsupported:
+            break
+        }
+    }
+
+    private func navigate(to path: String) {
+        guard let route = HomeAssistantRoute(path: path) else { return }
+        let isDashboard = route.panel == store.selectedDashboard
+            || store.panels.contains { $0.urlPath == route.panel && $0.isDashboard }
+        guard isDashboard, !route.path.contains("?") else {
+            page = .web(route.path)
+            return
+        }
+        Task {
+            await store.selectDashboard(route.panel)
+            guard let dashboard = store.dashboards[route.panel] else {
+                page = .web(route.path)
+                return
+            }
+            guard let view = dashboard.view(matching: route.subpath) else { return }
+            if view.isSubview {
+                page = .subview(dashboard: route.panel, view: view.id)
+            } else {
+                page = nil
+                isSearchTabSelected = false
+                store.selectView(view.id)
+            }
+        }
+    }
+
+    // MARK: Startup
+
+    private var loading: some View {
+        Group {
+            if let error = store.dashboardErrors[store.selectedDashboard] {
+                ContentUnavailableView {
+                    Label("Couldn’t load the dashboard", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(verbatim: error)
+                } actions: {
+                    Button("Retry") { Task { await store.refresh() } }
+                        .buttonStyle(.glassProminent)
+                    Button("Connection settings") { sheet = .connection }
+                        .buttonStyle(.glass)
+                }
+            } else {
+                ProgressView("Loading dashboard…")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { DashboardBackdrop(image: wallpaper.image) }
+        .onPhotoBackdrop(wallpaper.image != nil)
     }
 
     private var onboarding: some View {
@@ -254,7 +524,7 @@ private struct DashboardView: View {
                 if let error = model.startupError {
                     Text(error)
                 } else {
-                    Text("Connect to Home Assistant to put the devices and readings you use most in one place.")
+                    Text("Connect to Home Assistant to use your dashboards natively.")
                 }
             } actions: {
                 Button("Connect to Home Assistant", systemImage: "link") { sheet = .connection }
@@ -267,226 +537,6 @@ private struct DashboardView: View {
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .background { HomeWallpaper() }
-    }
-}
-
-private struct DashboardJump: Identifiable {
-    let id = UUID()
-    let destination: DashboardDestination
-}
-
-private struct DashboardPage: View {
-    let model: HomeModel
-    let tabID: DashboardTab.ID
-    @Binding var jump: DashboardJump?
-    let recommendationsActive: Bool
-    let editTab: () -> Void
-    let showAccessory: (Entity.ID, String?, Entity.ID?) -> Void
-    let openLink: (DashboardDestination) -> Void
-    @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if let tab = model.dashboard.tabs.first(where: { $0.id == tabID }) {
-            page(tab).navigationTitle(tab.name)
-        }
-    }
-
-    private var activeJump: DashboardJump? {
-        guard model.dashboard.selectedTab?.id == tabID, jump?.destination.tabID == tabID else { return nil }
-        return jump
-    }
-
-    private func page(_ tab: DashboardTab) -> some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    if let overview = tab.lightsOverview,
-                       overview.rule.map({ $0.isVisible(state: model.entities[$0.entityID]?.state) }) ?? true {
-                        LightsOverviewBadge(model: model, name: overview.name ?? LightsOverviewOptions.title)
-                    }
-                    if tab.isHome, recommendationsActive, model.hasStateSnapshot {
-                        TimelineView(.periodic(from: .now, by: 60)) { context in
-                            recommendations(tab: tab, sources: model.recommendationSources ?? HomeRecommendationSources(),
-                                            now: context.date)
-                        }
-                    }
-                    if tab.lightsOverview == nil, tab.sections.count == 1, let section = tab.sections.first, section.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            heading(section.name)
-                            ContentUnavailableView {
-                                Label("Make this tab yours", systemImage: "square.grid.2x2")
-                            } description: {
-                                Text("Add sections to organize your devices, readings, and links.")
-                            } actions: {
-                                Button("Add sections or tiles", systemImage: "plus", action: editTab)
-                                    .buttonStyle(.glass)
-                            }
-                        }
-                        .id(section.id)
-                    } else {
-                        ForEach(tab.sections) { section in
-                            group(section, showTimelyStatus: tab.isHome && recommendationsActive).id(section.id)
-                        }
-                    }
-                }
-                .frame(maxWidth: 830)
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
-                .id(tab.id)
-            }
-            .task(id: activeJump?.id) {
-                guard let jump = activeJump else { return }
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
-                    reader.scrollTo(jump.destination.sectionID ?? tab.id, anchor: .top)
-                }
-            }
-        }
-        .refreshable {
-            await model.refresh()
-            if tab.isHome, recommendationsActive { await model.discoverRecommendationSources() }
-        }
-        .background { HomeWallpaper() }
-    }
-
-    @ViewBuilder
-    private func recommendations(tab: DashboardTab, sources: HomeRecommendationSources, now: Date) -> some View {
-        let tiles = HomeRecommendation.ranked(entities: model.entities, sources: sources,
-                                             usage: model.accessoryUsage, tab: tab, now: now)
-        if !tiles.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                heading(String(localized: "Recommended"))
-                LazyVGrid(columns: tileColumns, spacing: 10) {
-                    ForEach(tiles) { tile in
-                        if let entity = model.entities[tile.id] {
-                            accessory(tile.id, name: nil, modeEntityID: nil,
-                                      subtitle: tile.subtitle(for: entity, locale: locale))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var tileColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 148), spacing: 10)]
-    }
-
-    private func group(_ section: DashboardSection, showTimelyStatus: Bool) -> some View {
-        let entities = model.entities
-        func isVisible(_ target: DashboardTileKey) -> Bool {
-            guard let rule = section.visibility?[target] else { return true }
-            return rule.isVisible(state: entities[rule.entityID]?.state)
-        }
-        let badges = section.visibility?.isEmpty == false ? section.badges.filter { isVisible(.badge($0)) } : section.badges
-        let tiles = section.visibility?.isEmpty == false ? section.tiles.filter { isVisible($0.id) } : section.tiles
-
-        return VStack(alignment: .leading, spacing: 12) {
-            heading(section.name)
-            if !badges.isEmpty {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 8) {
-                        ForEach(badges, id: \.self) { id in
-                            let entity = entities[id]
-                            EntityBadge(entity: entity, id: id, name: section.tileNames?[.badge(id)] ?? model.tileName(for: id))
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-                .accessibilityLabel("Readings")
-            }
-            if !tiles.isEmpty {
-                LazyVGrid(columns: tileColumns, spacing: 10) {
-                    ForEach(tiles) { tile in
-                        let name = section.tileNames?[tile.id]
-                        switch tile {
-                        case let .entity(id):
-                            let mode = section.vacuumModeSources?[id]
-                            if showTimelyStatus, let entity = entities[id], let sources = model.recommendationSources,
-                               sources.printers[id] != nil || sources.waste.contains(id) {
-                                TimelineView(.periodic(from: .now, by: 60)) { context in
-                                    let subtitle = HomeRecommendation.timely(for: entity, entities: entities,
-                                        sources: sources, now: context.date)?.subtitle(for: entity, locale: locale)
-                                    accessory(id, name: name, modeEntityID: mode, subtitle: subtitle)
-                                }
-                            } else {
-                                accessory(id, name: name, modeEntityID: mode)
-                            }
-                        case let .link(destination):
-                            if let target = destination.describe(in: model.dashboard.tabs) {
-                                linkTile(title: name ?? target.title, subtitle: target.subtitle, symbol: target.symbol) { openLink(destination) }
-                            }
-                        case let .progress(progress):
-                            let entity = entities[progress.entityID]
-                            let start = progress.eta?.startEntityID.flatMap { entities[$0]?.state }
-                            let reading = entity.flatMap { progress.reading(for: $0.state, unit: $0.attributes.unit, startState: start) }
-                            ProgressTile(name: name ?? model.tileName(for: progress.entityID), reading: reading, isETA: progress.eta != nil)
-                        }
-                    }
-                }
-            }
-            if section.isEmpty {
-                Text("No tiles yet").font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder
-    private func accessory(_ id: Entity.ID, name: String?, modeEntityID: Entity.ID?, subtitle: String? = nil) -> some View {
-        if let entity = model.entities[id] {
-            AccessoryTile(entity: entity, name: name ?? model.tileName(for: id), online: model.isOnline, busy: model.isCommandPending(for: id), subtitle: subtitle) {
-                showAccessory(id, name, modeEntityID)
-            } send: { action in
-                Task { await model.send(action, to: id) }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 3) {
-                Label(name ?? id, systemImage: "questionmark.circle")
-                    .font(.subheadline.weight(.semibold))
-                let message: LocalizedStringKey = model.isOnline && model.hasStateSnapshot
-                    ? "Entity not found" : "Waiting for Home Assistant"
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-            .background(.regularMaterial, in: .rect(cornerRadius: 22))
-        }
-    }
-
-    private func linkTile(title: String, subtitle: String, symbol: String, open: @escaping () -> Void) -> some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.body.weight(.medium))
-                    .frame(width: 38, height: 38)
-                    .foregroundStyle(.tint)
-                    .background(Color.accentColor.opacity(0.10), in: .circle)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-            .background(.regularMaterial, in: .rect(cornerRadius: 22))
-            .contentShape(.rect(cornerRadius: 22))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open \(title)")
-        .accessibilityValue(subtitle)
     }
 }
 

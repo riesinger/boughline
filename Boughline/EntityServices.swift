@@ -287,4 +287,18 @@ struct EntityServiceCall: Sendable {
         self.service = service
         self.body = body
     }
+
+    /// An action from a dashboard card, such as `script.turn_on`, with its data and target.
+    init(action: String, data: [String: JSONValue], target: [String: JSONValue]) throws {
+        let parts = action.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, parts.allSatisfy({ $0.wholeMatch(of: #/[a-z0-9_]+/#) != nil }) else {
+            throw HomeAssistantError.actionUnavailable
+        }
+        var body = data.mapValues(\.foundationValue)
+        for (key, value) in target where ["entity_id", "device_id", "area_id", "floor_id", "label_id"].contains(key) {
+            body[key] = value.foundationValue
+        }
+        guard JSONSerialization.isValidJSONObject(body) else { throw HomeAssistantError.invalidActionParameters }
+        self.init(domain: parts[0], service: parts[1], body: try JSONSerialization.data(withJSONObject: body))
+    }
 }

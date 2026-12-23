@@ -29,13 +29,6 @@ extension BoughlineUITests {
         launchWithoutConnection(app)
         signInToFixture(app, server: server)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 4))
-        editCurrentTab(in: app)
-        press("edit-section-Accessories", in: app)
-        press("Add controls", in: app)
-        press("pick-light.desk", in: app)
-        press("pick-switch.fan", in: app)
-        press("add-selected", in: app)
-        press("save-dashboard", in: app)
 
         press("accessory-light.desk", in: app)
         let history = app.staticTexts["Recent activity"]

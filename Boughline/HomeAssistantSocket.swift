@@ -3,6 +3,10 @@ import Foundation
 enum LiveStateUpdate: Sendable {
     case snapshot([Entity.ID: Entity])
     case changes(CompactEntityBatch)
+    /// Home Assistant's result for a core visibility condition. Nil if it couldn't evaluate it.
+    case condition(JSONValue, Bool?)
+    /// A change to Home Assistant's persistent notifications. `current` replaces the whole list.
+    case notifications(PersistentNotificationUpdate)
 }
 
 extension HomeAssistantClient {
@@ -18,6 +22,11 @@ extension HomeAssistantClient {
         }
     }
 
+    /// The current states in a scope, without staying subscribed.
+    func states(in scope: EntityScope) async throws -> [Entity.ID: Entity] {
+        try await withWebSocket { socket in try await socket.subscribeToStateChanges(in: scope) }
+    }
+
     func watchStates(in scope: EntityScope, _ update: @escaping @MainActor @Sendable (LiveStateUpdate) -> Void) async throws {
         let socket = try webSocket(live: true)
         try await socket.connected {
@@ -26,7 +35,9 @@ extension HomeAssistantClient {
                 return try await socket.subscribeToStateChanges(in: scope)
             }
             await update(.snapshot(states))
-            try await socket.streamStateChanges(update)
+            try await socket.subscribeToNotifications()
+            try await socket.subscribeToConditions(scope.conditions)
+            try await socket.streamStateChanges(conditions: scope.conditions, update)
         }
     }
 
@@ -61,12 +72,18 @@ struct HomeAssistantSocket: Sendable {
         var category: String?
         var integration: [String]?
         var accessToken: String?
+        var urlPath: String?
+        var force: Bool?
+        var key: String?
+        var condition: JSONValue?
+        var mediaContentID: String?
 
         private enum CodingKeys: String, CodingKey {
             case type, id, entityID = "entity_id", entityIDs = "entity_ids"
             case include
             case startTime = "start_time"
             case language, category, integration, accessToken = "access_token"
+            case urlPath = "url_path", force, key, condition, mediaContentID = "media_content_id"
         }
     }
 
@@ -77,6 +94,7 @@ struct HomeAssistantSocket: Sendable {
         guard reply.type == "result", reply.id == request.id else { throw HomeAssistantError.unexpectedResponse }
         guard reply.success else {
             if reply.error?.code == "unauthorized" { throw HomeAssistantError.unauthorized }
+            if reply.error?.code == "config_not_found" { throw HomeAssistantError.configNotFound }
             throw failure
         }
         guard let value = reply.result else { throw HomeAssistantError.unexpectedResponse }
@@ -127,12 +145,12 @@ struct HomeAssistantSocket: Sendable {
 
     fileprivate func subscribeToStateChanges(in scope: EntityScope) async throws -> [Entity.ID: Entity] {
         // Home Assistant treats an empty filter as all entities. Stay connected, but don't subscribe.
-        guard !scope.isEmpty else { return [:] }
+        guard scope.hasEntities else { return [:] }
         let ids = scope.ids.sorted()
-        let request = if scope.includesLights {
-            Request(type: "subscribe_entities", id: 1, include: .init(domains: ["light"], entities: ids))
-        } else {
+        let request = if scope.domains.isEmpty {
             Request(type: "subscribe_entities", id: 1, entityIDs: ids)
+        } else {
+            Request(type: "subscribe_entities", id: 1, include: .init(domains: scope.domains.sorted(), entities: ids))
         }
         try await send(request)
         let subscription = try await receive(StateFrame.self)
@@ -151,17 +169,62 @@ struct HomeAssistantSocket: Sendable {
         return entities
     }
 
+    /// Subscription 2 is persistent notifications; its replies arrive with the state stream.
+    fileprivate func subscribeToNotifications() async throws {
+        try await send(Request(type: "persistent_notification/subscribe", id: Self.notificationSubscription))
+    }
+
+    /// Subscriptions 3… are visibility conditions; their replies arrive with the state stream.
+    fileprivate func subscribeToConditions(_ conditions: [JSONValue]) async throws {
+        for (offset, condition) in conditions.enumerated() {
+            try await send(Request(type: "subscribe_condition", id: offset + Self.firstConditionSubscription,
+                                   condition: condition))
+        }
+    }
+
+    private static let notificationSubscription = 2
+    private static let firstConditionSubscription = 3
+
     fileprivate func streamStateChanges(
-        _ update: @escaping @MainActor @Sendable (LiveStateUpdate) -> Void
+        conditions: [JSONValue], _ update: @escaping @MainActor @Sendable (LiveStateUpdate) -> Void
     ) async throws {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 while true {
-                    let frame = try await receive(StateFrame.self)
-                    guard frame.type == "event", frame.id == 1, let batch = frame.event else {
+                    let data = try await receiveData()
+                    let header = try decode(FrameHeader.self, from: data)
+                    if header.id == 1 {
+                        let frame = try decode(StateFrame.self, from: data)
+                        guard frame.type == "event", let batch = frame.event else { throw HomeAssistantError.unexpectedResponse }
+                        await update(.changes(batch))
+                        continue
+                    }
+                    if header.id == Self.notificationSubscription {
+                        switch header.type {
+                        case "result" where header.error?.code == "unauthorized": throw HomeAssistantError.unauthorized
+                        // Other failures leave the list empty.
+                        case "result": continue
+                        case "event": await update(.notifications(try decode(NotificationFrame.self, from: data).event))
+                        default: throw HomeAssistantError.unexpectedResponse
+                        }
+                        continue
+                    }
+                    let index = header.id - Self.firstConditionSubscription
+                    guard conditions.indices.contains(index) else { throw HomeAssistantError.unexpectedResponse }
+                    let condition = conditions[index]
+                    switch header.type {
+                    case "result" where header.success == false:
+                        if header.error?.code == "unauthorized" { throw HomeAssistantError.unauthorized }
+                        // Releases without `subscribe_condition`, or an invalid condition.
+                        await update(.condition(condition, nil))
+                    case "result":
+                        continue
+                    case "event":
+                        let event = try decode(ConditionFrame.self, from: data).event
+                        await update(.condition(condition, event.error == nil ? event.result : nil))
+                    default:
                         throw HomeAssistantError.unexpectedResponse
                     }
-                    await update(.changes(batch))
                 }
             }
             group.addTask {
@@ -203,16 +266,41 @@ struct HomeAssistantSocket: Sendable {
     }
 
     private func receive<Message: Decodable>(_ type: Message.Type) async throws -> Message {
+        try decode(type, from: try await receiveData())
+    }
+
+    private func receiveData() async throws -> Data {
         let message = try await task.receive()
         try Task.checkCancellation()
-        let data: Data
         switch message {
-        case let .string(text): data = Data(text.utf8)
-        case let .data(bytes): data = bytes
+        case let .string(text): return Data(text.utf8)
+        case let .data(bytes): return bytes
         @unknown default: throw HomeAssistantError.unexpectedResponse
         }
+    }
+
+    private func decode<Message: Decodable>(_ type: Message.Type, from data: Data) throws -> Message {
         do { return try JSONDecoder().decode(type, from: data) }
         catch { throw HomeAssistantError.unexpectedResponse }
+    }
+
+    private struct FrameHeader: Decodable {
+        let type: String
+        let id: Int
+        let success: Bool?
+        let error: Reply<Bool>.Failure?
+    }
+
+    private struct ConditionFrame: Decodable {
+        struct Event: Decodable {
+            let result: Bool?
+            let error: JSONValue?
+        }
+        let event: Event
+    }
+
+    private struct NotificationFrame: Decodable {
+        let event: PersistentNotificationUpdate
     }
 
     private struct StateFrame: Decodable {

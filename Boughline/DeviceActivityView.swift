@@ -85,6 +85,10 @@ struct DeviceActivityView: View {
                 records = recent
                 lastLoaded = request
                 failed = false
+                // Person entities name the users behind changes. Load them only when a record needs one.
+                if model.catalog == nil, recent.contains(where: { $0.contextUserID != nil }) {
+                    await model.discoverEntities()
+                }
             } catch {
                 guard !Task.isCancelled, request.snapshot.session == model.sessionID else { return }
                 failed = true
@@ -101,7 +105,7 @@ struct DeviceActivityView: View {
 
     private func row(_ record: DeviceActivity) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            let state = record.state.map { entity.value(for: $0, locale: locale) } ?? ""
+            let state = record.state.map { entity.value(for: $0, locale: locale, translations: model.stateTranslations) } ?? ""
             let date = record.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(locale))
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -115,7 +119,7 @@ struct DeviceActivityView: View {
                 }
             }
             Group {
-                if let source = record.attribution(entities: model.catalog ?? model.entities, locale: locale) {
+                if let source = record.attribution(entities: model.catalog ?? model.entities, locale: locale, translations: model.stateTranslations) {
                     Text(verbatim: source)
                 } else {
                     Text("Source not recorded")

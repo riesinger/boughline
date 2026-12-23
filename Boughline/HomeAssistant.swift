@@ -6,7 +6,6 @@ struct ServerCredentials: Codable, Equatable, Sendable {
     var url: URL
     let token: String
     var oauth: OAuthSession? = nil
-    var dashboardStorageID: UUID? = nil
     var remoteAccess: RemoteAccess? = nil
 }
 
@@ -49,7 +48,7 @@ enum ServerAddress {
 enum HomeAssistantError: LocalizedError {
     case invalidAddress, httpsRequired, invalidAccessToken, unauthorized, redirect, unexpectedResponse
     case oauthUnsupported, invalidCallback, signInRejected, signInRequired
-    case roomLookupFailed
+    case roomLookupFailed, configNotFound
     case actionUnavailable, invalidActionParameters, actionParameterRequired(String), invalidActionJSON(String)
     case server(Int), keychain(OSStatus)
 
@@ -65,6 +64,7 @@ enum HomeAssistantError: LocalizedError {
         case .redirect: String(localized: "The server redirected the request. Enter the final Home Assistant URL and try again.")
         case .unexpectedResponse: String(localized: "The server didn't return Home Assistant data. Check the URL.")
         case .roomLookupFailed: String(localized: "Home Assistant couldn’t read the vacuum’s room mapping.")
+        case .configNotFound: String(localized: "This dashboard doesn’t have a saved configuration.")
         case .actionUnavailable: String(localized: "This action is no longer available for this entity.")
         case .invalidActionParameters: String(localized: "Parameters can’t select a different target.")
         case let .actionParameterRequired(field): String(localized: "Enter a value for \(field).")

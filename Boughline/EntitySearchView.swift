@@ -51,7 +51,7 @@ struct EntitySearchView: View {
     }
 
     private func result(_ entity: Entity) -> some View {
-        let state = entity.value(locale: locale)
+        let state = entity.value(locale: locale, translations: model.stateTranslations)
         return Button {
             searchFocused = false
             openAccessory(entity.id)
@@ -68,8 +68,10 @@ struct EntitySearchView: View {
                             .foregroundStyle(.secondary)
                     }
                 } icon: {
-                    Image(systemName: entity.badgeSymbol)
-                        .foregroundStyle(.tint)
+                    EntityPicture(model: model, path: entity.picturePath, size: 28) {
+                        Image(systemName: entity.badgeSymbol)
+                            .foregroundStyle(.tint)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

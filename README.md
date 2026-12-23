@@ -1,10 +1,12 @@
 # Boughline
 
-Boughline is a native SwiftUI dashboard for Home Assistant. The iOS app and the optional Home Assistant integration live in this repository.
+Boughline is a native SwiftUI renderer for Home Assistant. It shows your Home Assistant dashboards with native controls. The iOS app and the optional Home Assistant integration live in this repository.
 
 ## iOS app
 
-Open `Boughline.xcodeproj` and run the `Boughline` scheme using Xcode with the iOS 27 SDK or later. Boughline supports iOS 27 and later. Sign in to your Home Assistant server from the app to create and use your dashboard.
+Open `Boughline.xcodeproj` and run the `Boughline` scheme using Xcode with the iOS 27 SDK or later. Boughline supports iOS 27 and later. Sign in to your Home Assistant server from the app to see your dashboards.
+
+Boughline reads the dashboards you configure in Home Assistant. Each view becomes a tab. These cards are native: tile, light, button, entity, sensor, entities, glance, heading, markdown without templates, grid, conditional, and the horizontal and vertical stacks. Masonry, sections, and panel views are native, and visibility conditions are supported. Boughline shows everything else in the Home Assistant web frontend for now. This includes other cards, Settings, Energy, Map, and generated dashboards such as an untouched Overview. Choose **Edit dashboard** to edit a dashboard in the frontend.
 
 ### TestFlight
 

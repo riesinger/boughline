@@ -14,7 +14,7 @@ enum EntityKind: Hashable, Sendable {
     }
 }
 
-struct Entity: Decodable, Identifiable, Sendable {
+struct Entity: Codable, Identifiable, Sendable, Equatable {
     let id: String
     let state: String
     let lastChanged: Date?
@@ -44,99 +44,72 @@ struct Entity: Decodable, Identifiable, Sendable {
         }
     }
 
-    struct Attributes: Decodable, Equatable, Sendable {
-        private(set) var name: String?
-        private(set) var unit: String?
-        private(set) var userID: String?
-        private(set) var deviceClass: String?
-        private(set) var startTime: String?
-        private(set) var daysUntilCollection: Int?
-        private(set) var colorModes: [String]?
-        private(set) var rgbColor: [UInt8]?
-        private(set) var colorTemperature: Int?
-        private(set) var minimumColorTemperature: Int?
-        private(set) var maximumColorTemperature: Int?
-        private(set) var brightness: Int?
-        private(set) var position: Int?
-        private(set) var fanSpeed: String?
-        private(set) var fanSpeedList: [String]?
-        private(set) var options: [String]?
-        private(set) var features: Int
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(state, forKey: .state)
+        try container.encode(attributes, forKey: .attributes)
+        try container.encodeIfPresent(lastChanged.map { $0.formatted(.iso8601) }, forKey: .lastChanged)
+    }
 
-        fileprivate enum CodingKeys: String, CodingKey {
-            case name = "friendly_name", unit = "unit_of_measurement", deviceClass = "device_class"
-            case userID = "user_id", startTime = "start_time"
-            case daysUntilCollection = "daysTo"
-            case colorModes = "supported_color_modes", brightness, position = "current_position"
-            case rgbColor = "rgb_color", colorTemperature = "color_temp_kelvin"
-            case minimumColorTemperature = "min_color_temp_kelvin", maximumColorTemperature = "max_color_temp_kelvin"
-            case fanSpeed = "fan_speed", fanSpeedList = "fan_speed_list", options
-            case features = "supported_features"
+    /// All attributes as Home Assistant sent them, with typed accessors for the ones Boughline renders.
+    struct Attributes: Codable, Equatable, Sendable {
+        private(set) var values: [String: JSONValue]
+
+        init(_ values: [String: JSONValue] = [:]) {
+            self.values = values
         }
 
         init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            func read<T: Decodable>(_ key: CodingKeys) -> T? { try? container.decodeIfPresent(T.self, forKey: key) }
-            name = read(.name)
-            unit = read(.unit)
-            userID = read(.userID)
-            deviceClass = read(.deviceClass)
-            startTime = read(.startTime)
-            daysUntilCollection = read(.daysUntilCollection) ?? (read(.daysUntilCollection) as String?).flatMap { Int($0) }
-            colorModes = read(.colorModes)
-            rgbColor = read(.rgbColor)
-            colorTemperature = read(.colorTemperature)
-            minimumColorTemperature = read(.minimumColorTemperature)
-            maximumColorTemperature = read(.maximumColorTemperature)
-            brightness = read(.brightness)
-            position = read(.position)
-            fanSpeed = read(.fanSpeed)
-            fanSpeedList = read(.fanSpeedList)
-            options = read(.options)
-            features = read(.features) ?? 0
+            values = try decoder.singleValueContainer().decode([String: JSONValue].self)
         }
 
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(values)
+        }
+
+        subscript(key: String) -> JSONValue? { values[key] }
+
+        func string(_ key: String) -> String? { values[key]?.string }
+        func number(_ key: String) -> Double? {
+            if case let .number(value) = values[key] { value } else { nil }
+        }
+        func integer(_ key: String) -> Int? { number(key).map { Int($0) } }
+        func strings(_ key: String) -> [String]? { values[key]?.array?.compactMap(\.text) }
+
+        var name: String? { string("friendly_name") }
+        var icon: String? { string("icon") }
+        var unit: String? { string("unit_of_measurement") }
+        var userID: String? { string("user_id") }
+        var deviceClass: String? { string("device_class") }
+        var startTime: String? { string("start_time") }
+        var daysUntilCollection: Int? { integer("daysTo") ?? values["daysTo"]?.string.flatMap { Int($0) } }
+        var colorModes: [String]? { strings("supported_color_modes") }
+        var rgbColor: [UInt8]? {
+            values["rgb_color"]?.array?.compactMap { $0.number.map { UInt8(clamping: Int($0)) } }
+        }
+        var colorTemperature: Int? { integer("color_temp_kelvin") }
+        var minimumColorTemperature: Int? { integer("min_color_temp_kelvin") }
+        var maximumColorTemperature: Int? { integer("max_color_temp_kelvin") }
+        var brightness: Int? { integer("brightness") }
+        var position: Int? { integer("current_position") }
+        var fanSpeed: String? { string("fan_speed") }
+        var fanSpeedList: [String]? { strings("fan_speed_list") }
+        var options: [String]? { strings("options") }
+        var features: Int { integer("supported_features") ?? 0 }
+
         struct Patch: Decodable, Sendable {
-            fileprivate let values: Attributes
-            fileprivate let keys: [CodingKeys]
+            fileprivate let values: [String: JSONValue]
 
             init(from decoder: Decoder) throws {
-                keys = try decoder.container(keyedBy: CodingKeys.self).allKeys
-                values = try Attributes(from: decoder)
+                values = try decoder.singleValueContainer().decode([String: JSONValue].self)
             }
         }
 
         mutating func apply(_ patch: Patch?, removing removed: [String]?) {
-            if let patch {
-                for key in patch.keys { set(key, from: patch.values) }
-            }
-            if let removed {
-                for rawKey in removed {
-                    if let key = CodingKeys(rawValue: rawKey) { set(key, from: nil) }
-                }
-            }
-        }
-
-        private mutating func set(_ key: CodingKeys, from values: Attributes?) {
-            switch key {
-            case .name: name = values?.name
-            case .unit: unit = values?.unit
-            case .userID: userID = values?.userID
-            case .deviceClass: deviceClass = values?.deviceClass
-            case .startTime: startTime = values?.startTime
-            case .daysUntilCollection: daysUntilCollection = values?.daysUntilCollection
-            case .colorModes: colorModes = values?.colorModes
-            case .rgbColor: rgbColor = values?.rgbColor
-            case .colorTemperature: colorTemperature = values?.colorTemperature
-            case .minimumColorTemperature: minimumColorTemperature = values?.minimumColorTemperature
-            case .maximumColorTemperature: maximumColorTemperature = values?.maximumColorTemperature
-            case .brightness: brightness = values?.brightness
-            case .position: position = values?.position
-            case .fanSpeed: fanSpeed = values?.fanSpeed
-            case .fanSpeedList: fanSpeedList = values?.fanSpeedList
-            case .options: options = values?.options
-            case .features: features = values?.features ?? 0
-            }
+            if let patch { values.merge(patch.values) { _, new in new } }
+            for key in removed ?? [] { values[key] = nil }
         }
     }
 
@@ -158,32 +131,36 @@ struct Entity: Decodable, Identifiable, Sendable {
     var isAvailable: Bool { state != "unavailable" && state != "unknown" }
     var isOn: Bool { state == "on" }
 
-    func value(locale: Locale) -> String {
-        value(for: state, locale: locale)
+    func value(locale: Locale, translations: StateTranslations) -> String {
+        value(for: state, locale: locale, translations: translations)
     }
 
-    func value(for state: String, locale: Locale) -> String {
-        let resource: LocalizedStringResource? = switch state {
-        case "on": "On"
-        case "off": "Off"
-        case "open": "Open"
-        case "closed": "Closed"
-        case "opening": "Opening"
-        case "closing": "Closing"
-        case "docked": "Docked"
-        case "idle": "Idle"
-        case "cleaning": "Cleaning"
-        case "paused": "Paused"
-        case "returning": "Returning"
-        case "error": "Error"
-        case "unavailable": "Unavailable"
-        case "unknown": "Unknown"
+    /// Formats a state like the Home Assistant frontend: numbers in the user’s locale, other states by Home Assistant’s
+    /// own translations, with built-in names until those have loaded.
+    func value(for state: String, locale: Locale, translations: StateTranslations) -> String {
+        if state != "unavailable", state != "unknown", let label = translations.label(for: state, of: self) {
+            return label
+        }
+        let name: String? = switch state {
+        case "on": String(localized: "On", locale: locale)
+        case "off": String(localized: "Off", locale: locale)
+        case "open": String(localized: "Open", locale: locale)
+        case "closed": String(localized: "Closed", locale: locale)
+        case "opening": String(localized: "Opening", locale: locale)
+        case "closing": String(localized: "Closing", locale: locale)
+        case "docked": String(localized: "Docked", locale: locale)
+        case "idle": String(localized: "Idle", locale: locale)
+        case "cleaning": String(localized: "Cleaning", locale: locale)
+        case "paused": String(localized: "Paused", locale: locale)
+        case "returning": String(localized: "Returning", locale: locale)
+        case "error": String(localized: "Error", locale: locale)
+        case "unavailable": String(localized: "Unavailable", locale: locale)
+        case "unknown": String(localized: "Unknown", locale: locale)
         default: nil
         }
         let label: String
-        if var resource {
-            resource.locale = locale
-            label = String(localized: resource)
+        if let name {
+            label = name
         } else if (domain == "sensor" || attributes.unit != nil),
                   state.utf8.count <= 38,
                   let reading = state.wholeMatch(of: #/-?[0-9]+(?:\.([0-9]+))?/#),
@@ -258,6 +235,8 @@ struct Entity: Decodable, Identifiable, Sendable {
             if hasFeature(4), cleaning { actions.append(.pause) }
             if hasFeature(16), state != "docked", state != "returning" { actions.append(.dock) }
             if hasFeature(8), state != "idle", state != "docked", state != "off" { actions.append(.stopVacuum) }
+            if hasFeature(1024), !cleaning { actions.append(.cleanSpot) }
+            if hasFeature(512) { actions.append(.locate) }
             return actions
         case .shade:
             var actions: [DeviceAction] = []
@@ -277,10 +256,15 @@ struct LightRGB: Hashable, Sendable {
     let red: UInt8
     let green: UInt8
     let blue: UInt8
+
+    /// Relative luminance, 0…1.
+    var luminance: Double {
+        (0.2126 * Double(red) + 0.7152 * Double(green) + 0.0722 * Double(blue)) / 255
+    }
 }
 
 enum DeviceAction: Hashable, Sendable {
-    case turnOn, turnOff, brightness(Int), start, pause, stopVacuum, dock
+    case turnOn, turnOff, brightness(Int), start, pause, stopVacuum, dock, locate, cleanSpot
     case lightColor(LightRGB), colorTemperature(Int)
     case cleanRooms([VacuumRoom.ID])
     case fanSpeed(String), selectOption(String)
@@ -294,6 +278,8 @@ enum DeviceAction: Hashable, Sendable {
         case .pause: "pause"
         case .stopVacuum: "stop"
         case .dock: "return_to_base"
+        case .locate: "locate"
+        case .cleanSpot: "clean_spot"
         case .cleanRooms: "clean_area"
         case .fanSpeed: "set_fan_speed"
         case .selectOption: "select_option"
@@ -326,6 +312,8 @@ enum DeviceAction: Hashable, Sendable {
         case .pause: "Pause"
         case .stopVacuum, .stopShade: "Stop"
         case .dock: "Dock"
+        case .locate: "Locate"
+        case .cleanSpot: "Spot clean"
         case .cleanRooms: "Clean rooms"
         case .fanSpeed: "Suction power"
         case .selectOption: "Cleaning mode"
@@ -344,6 +332,8 @@ enum DeviceAction: Hashable, Sendable {
         case .pause: "pause.fill"
         case .stopVacuum, .stopShade: "stop.fill"
         case .dock: "arrow.uturn.down"
+        case .locate: "speaker.wave.2"
+        case .cleanSpot: "scope"
         case .cleanRooms: "square.grid.2x2"
         case .fanSpeed: "fan"
         case .selectOption: "list.bullet"

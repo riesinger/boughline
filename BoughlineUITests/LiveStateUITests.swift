@@ -15,23 +15,17 @@ extension BoughlineUITests {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in predicate() }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed, file: file, line: line)
         }
-        waitForServer { server.subscribedDomains == ["light"] }
-        XCTAssertTrue(server.subscribedEntityIDs.isEmpty)
-
-        editCurrentTab(in: app)
-        press("edit-section-Accessories", in: app)
-        press("Add controls", in: app)
-        press("pick-light.desk", in: app)
-        press("add-selected", in: app)
-        press("save-dashboard", in: app)
+        let home: Set<String> = ["sensor.room_temperature", "light.desk", "light.accent", "switch.fan", "cover.roller",
+                                 "vacuum.rover", "vacuum.basic", "switch.unavailable"]
         let lamp = app.buttons["accessory-light.desk"]
         assertValue(lamp, contains: "Off")
-        waitForServer { server.stateUpdates.connections == 1 && server.subscribedEntityIDs == ["light.desk"] }
+        waitForServer { server.stateUpdates.connections == 1 && server.subscribedEntityIDs == home }
+        XCTAssertTrue(server.subscribedDomains.isEmpty)
         server.setRestStateReadsBlocked(true)
         let initial = server.stateUpdates
         server.startMeasuringStateTraffic()
         for value in 0..<200 {
-            server.setEntityState("sensor.room_temperature", String(20 + value))
+            server.setEntityState("sensor.cycle_progress", String(value % 100))
         }
 
         server.setEntityState("light.desk", "on", attributes: ["brightness": 51])
@@ -60,6 +54,15 @@ extension BoughlineUITests {
         waitForServer { server.stateUpdates.snapshots > beforeBackgrounding }
         assertValue(lamp, contains: "Off")
         XCTAssertEqual(server.stateUpdates.connections, 1)
+
+        app.tabBars.buttons["Workshop"].tap()
+        waitForServer {
+            server.stateUpdates.connections == 1
+                && server.subscribedEntityIDs == ["sensor.cycle_progress", "cover.garage", "sensor.cycle_remaining",
+                                                 "person.alex", "sensor.washer_phase"]
+        }
+        app.tabBars.buttons["Home"].tap()
+        waitForServer { server.subscribedEntityIDs == home }
 
         server.setRestStateReadsBlocked(false)
         server.setExternalEntity(id: "switch.live_test", name: "Live test switch")

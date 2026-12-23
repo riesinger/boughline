@@ -45,30 +45,34 @@ enum VacuumOptionKind {
 
     func fallbackLabel(for option: String) -> String {
         let key = option.lowercased().split { "_- ".contains($0) }.joined(separator: " ")
-        let label: String.LocalizationValue? = switch (self, key) {
-        case (.cleaning, "vacuum"), (.cleaning, "vacuum only"), (.cleaning, "sweep"), (.cleaning, "sweep only"): "Vacuum only"
-        case (.cleaning, "mop"), (.cleaning, "mop only"): "Mop only"
+        let label: String? = switch (self, key) {
+        case (.cleaning, "vacuum"), (.cleaning, "vacuum only"), (.cleaning, "sweep"), (.cleaning, "sweep only"): String(localized: "Vacuum only")
+        case (.cleaning, "mop"), (.cleaning, "mop only"): String(localized: "Mop only")
         case (.cleaning, "vac and mop"), (.cleaning, "vacuum and mop"), (.cleaning, "vacuum & mop"),
              (.cleaning, "mop and vacuum"), (.cleaning, "mop & vacuum"), (.cleaning, "sweep and mop"),
-             (.cleaning, "both"): "Vacuum and mop"
-        case (.cleaning, "vac followed by mop"), (.cleaning, "vacuum then mop"): "Vacuum then mop"
-        case (.cleaning, "smart"), (.cleaning, "smart mode"): "Smart"
-        case (.cleaning, "custom"): "Custom"
-        case (.suction, "quiet"), (.suction, "silent"): "Quiet"
-        case (.suction, "eco"): "Eco"
-        case (.suction, "low"): "Low"
-        case (.suction, "medium"): "Medium"
-        case (.suction, "balanced"): "Balanced"
-        case (.suction, "standard"), (.suction, "normal"): "Standard"
-        case (.suction, "high"): "High"
-        case (.suction, "strong"): "Strong"
-        case (.suction, "turbo"): "Turbo"
-        case (.suction, "turbo+"), (.suction, "turbo plus"): "Turbo+"
-        case (.suction, "max"): "Max"
-        case (.suction, "max+"), (.suction, "max plus"): "Max+"
+             (.cleaning, "both"): String(localized: "Vacuum and mop")
+        case (.cleaning, "vac followed by mop"), (.cleaning, "vacuum then mop"): String(localized: "Vacuum then mop")
+        case (.cleaning, "smart"), (.cleaning, "smart mode"): String(localized: "Smart")
+        case (.cleaning, "custom"): String(localized: "Custom")
+        case (.suction, "quiet"), (.suction, "silent"): String(localized: "Quiet")
+        case (.suction, "eco"): String(localized: "Eco")
+        case (.suction, "low"): String(localized: "Low")
+        case (.suction, "medium"): String(localized: "Medium")
+        case (.suction, "balanced"): String(localized: "Balanced")
+        case (.suction, "standard"), (.suction, "normal"): String(localized: "Standard")
+        case (.suction, "high"): String(localized: "High")
+        case (.suction, "strong"): String(localized: "Strong")
+        case (.suction, "turbo"): String(localized: "Turbo")
+        case (.suction, "max"): String(localized: "Max")
         default: nil
         }
-        if let label { return String(localized: label) }
+        if let label { return label }
+        // “Max+” and “Turbo+” build on the base level's name.
+        switch (self, key) {
+        case (.suction, "turbo+"), (.suction, "turbo plus"): return String(localized: "Turbo") + "+"
+        case (.suction, "max+"), (.suction, "max plus"): return String(localized: "Max") + "+"
+        default: break
+        }
         // Humanize machine-style identifiers; leave names with branding, units, or punctuation alone.
         guard option == option.lowercased(),
               option.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }),

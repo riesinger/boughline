@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 
 @MainActor @Observable
@@ -11,29 +12,34 @@ final class HomeModel {
     private(set) var remoteAccess: RemoteAccess?
     private(set) var endpoint: URL?
     private(set) var endpointRevision = 0
+    /// Live states for the scope on screen.
     private(set) var entities: [String: Entity] = [:]
+    /// The last known state of every entity shown before: live states merged over the ones cached at the last launch.
+    /// Dashboards render these so tiles appear immediately; ``isAssumed(_:)`` tells whether one is confirmed live.
+    private(set) var states: [String: Entity] = [:]
+    /// Entities whose state arrived live while the app has been in the foreground and connected.
+    private var confirmed: Set<Entity.ID> = []
+    /// Home Assistant's latest results for core visibility conditions, also cached for the next launch.
+    private(set) var conditionResults: [JSONValue: Bool] = [:]
     private(set) var catalog: [Entity.ID: Entity]?
     private(set) var catalogError: String?
-    private(set) var entityNames: [Entity.ID: String] = [:]
-    @ObservationIgnored private var resolvedEntityNames: Set<Entity.ID> = []
     private(set) var hasStateSnapshot = false
-    private(set) var recommendationSources: HomeRecommendationSources?
-    private(set) var accessoryUsage: [Entity.ID: AccessoryUse] = [:]
-    private(set) var dashboard = Dashboard()
-    private(set) var layoutRevision = 0
     private(set) var link: Link = .checking
     private(set) var pending: Set<String> = []
     private(set) var lightEdits: [Entity.ID: LightEditQueue] = [:]
     private(set) var serviceCatalog: EntityServiceCatalog?
-    private(set) var isTurningOffAllLights = false
     private(set) var sessionID = UUID()
     private(set) var startupError: String?
+    private(set) var stateTranslations = StateTranslations()
+    /// Registry names for entities whose cards compose their name from device, area or floor.
+    private(set) var nameRegistry: NameRegistry?
+    /// Home Assistant's persistent notifications by ID, streamed while the app is in the foreground.
+    private(set) var notifications: [String: PersistentNotification] = [:]
+    /// Map entities of the vacuums opened this session, most likely first.
+    private(set) var vacuumMaps: [Entity.ID: [Entity.ID]] = [:]
+    /// View background images loaded this session, so pages show them from their first frame.
+    var viewBackgrounds: [LovelaceBackground: UIImage] = [:]
     var commandError: String?
-    private(set) var dashboardSync: DashboardSyncState?
-    private(set) var dashboardConflict: SyncedDashboard?
-    private(set) var dashboardSyncError: String?
-    private var dashboardSyncOperation: UUID?
-    private var dashboardStorageID: UUID?
 
     private var credentials: ServerCredentials?
     private var tokenRefresh: Task<ServerCredentials, Error>?
@@ -48,6 +54,9 @@ final class HomeModel {
     @ObservationIgnored private var trackedScope: EntityScope?
     @ObservationIgnored private var discoveredAccessory: Entity.ID?
     @ObservationIgnored private var catalogTask: Task<Void, Never>?
+    @ObservationIgnored private var translatedEntities: Set<Entity.ID> = []
+    @ObservationIgnored private var stateCacheTask: Task<Void, Never>?
+    @ObservationIgnored private var hasComponentTranslations = false
 
     var discoverableEntities: [Entity.ID: Entity] { catalog ?? entities }
 
@@ -62,18 +71,8 @@ final class HomeModel {
         return false
     }
 
-    var lightsOnCount: Int {
-        entities.values.reduce(into: 0) { count, entity in
-            if entity.state == "on", entity.id.hasPrefix("light.") { count += 1 }
-        }
-    }
-
-    var canTurnOffAllLights: Bool {
-        isOnline && !isTurningOffAllLights && lightEdits.isEmpty && !pending.contains { $0.hasPrefix("light.") }
-    }
-
     func isCommandPending(for id: Entity.ID) -> Bool {
-        pending.contains(id) || lightEdits[id] != nil || (isTurningOffAllLights && id.hasPrefix("light."))
+        pending.contains(id) || lightEdits[id] != nil
     }
 
     var needsSignIn: Bool { server != nil && credentials == nil }
@@ -124,15 +123,6 @@ final class HomeModel {
         var granted = connection
         granted.url = home
         granted.remoteAccess = remoteAccess
-        if granted.url == server {
-            if credentials?.token == connection.token {
-                granted.dashboardStorageID = dashboardStorageID
-            } else if let owner = dashboardSync?.owner,
-                      let remote = try? await HomeAssistantClient(credentials: connection).syncedDashboard(),
-                      remote.owner == owner {
-                granted.dashboardStorageID = dashboardStorageID
-            }
-        }
         try Task.checkCancellation()
         try CredentialStore.save(granted)
         let previous = credentials
@@ -154,20 +144,17 @@ final class HomeModel {
         let previousEndpoint = endpoint
         try CredentialStore.remove()
         sessionID = UUID()
-        layoutRevision = 0
         resetServiceCatalog()
         resetLightEdits()
         credentials = nil
-        dashboardStorageID = nil
-        resetDashboardSync()
         startupError = nil
         server = nil
         remoteAccess = nil
         setEndpoint(nil)
-        accessoryUsage = [:]
         resetEntityStates()
+        StateCache.removeAll()
+        Task { await PictureCache.shared.removeAll() }
         pending = []
-        isTurningOffAllLights = false
         refreshID = nil
         hasLiveStates = false
         link = .checking
@@ -184,36 +171,22 @@ final class HomeModel {
 
     private func activate(_ credentials: ServerCredentials) {
         sessionID = UUID()
-        layoutRevision = 0
         resetServiceCatalog()
         resetLightEdits()
         resetEntityStates()
         self.credentials = credentials.oauth == nil ? nil : credentials
-        dashboardStorageID = credentials.dashboardStorageID
         tokenRefresh?.cancel()
         tokenRefresh = nil
         server = credentials.url
+        let cached = StateCache.load(for: credentials.url)
+        states = cached.states
+        conditionResults = cached.conditions
         remoteAccess = credentials.remoteAccess
         setEndpoint(remoteAccess == nil ? credentials.url : nil)
         startupError = nil
         refreshID = nil
         hasLiveStates = false
         pending = []
-        isTurningOffAllLights = false
-        let usageData = UserDefaults.standard.data(forKey: usageKey(credentials.url))
-        accessoryUsage = usageData.flatMap { try? JSONDecoder().decode([Entity.ID: AccessoryUse].self, from: $0) } ?? [:]
-        resetDashboardSync()
-        if let key = scopedDashboardKey,
-           let data = UserDefaults.standard.data(forKey: key),
-           let saved = try? JSONDecoder().decode(DashboardSyncCache.self, from: data),
-           !saved.dashboard.tabs.isEmpty {
-            dashboard = saved.dashboard
-            dashboardSync = saved.sync
-            return
-        }
-        let data = UserDefaults.standard.data(forKey: dashboardKey(credentials.url))
-        let saved = data.flatMap { try? JSONDecoder().decode(Dashboard.self, from: $0) }
-        dashboard = if let saved, !saved.tabs.isEmpty { saved } else { Dashboard() }
     }
 
     private func resetServiceCatalog() {
@@ -245,14 +218,57 @@ final class HomeModel {
         catalogTask?.cancel()
         catalogTask = nil
         catalog = nil
-        entityNames = [:]
-        resolvedEntityNames = []
-        recommendationSources = nil
         catalogError = nil
         entities = [:]
+        states = [:]
+        confirmed = []
+        conditionResults = [:]
+        stateCacheTask?.cancel()
+        stateCacheTask = nil
         trackedScope = nil
         discoveredAccessory = nil
         hasStateSnapshot = false
+        stateTranslations = StateTranslations()
+        nameRegistry = nil
+        notifications = [:]
+        vacuumMaps = [:]
+        viewBackgrounds = [:]
+        translatedEntities = []
+        hasComponentTranslations = false
+    }
+
+    /// Loads registry names for the entities on screen. Devices, areas and floors load once per session.
+    func loadNameRegistry(for ids: Set<Entity.ID>) async {
+        guard credentials != nil else { return }
+        let missing = ids.filter { nameRegistry?.entities[$0] == nil }.sorted()
+        guard !missing.isEmpty else { return }
+        let session = sessionID
+        let includeContext = nameRegistry == nil
+        guard let loaded = try? await withClient({ try await $0.nameRegistry(for: missing, includeContext: includeContext) }),
+              session == sessionID, !Task.isCancelled else { return }
+        var registry = nameRegistry ?? loaded
+        if nameRegistry != nil { registry.entities.merge(loaded.entities) { _, new in new } }
+        nameRegistry = registry
+    }
+
+    /// Loads Home Assistant’s state names once per session, plus integration-specific names for new entities.
+    func loadStateTranslations(for ids: Set<Entity.ID>) async {
+        guard credentials != nil else { return }
+        let session = sessionID
+        let language = Self.translationLanguage
+        if !hasComponentTranslations {
+            if let components = try? await withClient({ try await $0.componentStateTranslations(language: language) }),
+               session == sessionID, !Task.isCancelled {
+                hasComponentTranslations = true
+                stateTranslations.merge(components: components)
+            }
+        }
+        let missing = ids.subtracting(translatedEntities).sorted()
+        guard !missing.isEmpty, session == sessionID, !Task.isCancelled,
+              let result = try? await withClient({ try await $0.entityStateTranslations(for: missing, language: language) }),
+              session == sessionID, !Task.isCancelled else { return }
+        translatedEntities.formUnion(missing)
+        stateTranslations.merge(keys: result.keys, labels: result.labels)
     }
 
     func discoverEntities() async {
@@ -278,57 +294,6 @@ final class HomeModel {
         await task.value
     }
 
-    func loadEntityNames(for ids: Set<Entity.ID>) async {
-        let missing = ids.subtracting(resolvedEntityNames)
-        guard !missing.isEmpty, credentials != nil else { return }
-        let session = sessionID
-        guard let names = try? await withClient({ try await $0.entityNames(for: missing.sorted()) }),
-              session == sessionID, !Task.isCancelled else { return }
-        entityNames.merge(names) { _, latest in latest }
-        resolvedEntityNames.formUnion(missing)
-    }
-
-    func tileName(for id: Entity.ID) -> String {
-        entityNames[id] ?? entities[id]?.name ?? id
-    }
-
-    var dashboardScope: EntityScope {
-        guard let tab = dashboard.selectedTab else { return EntityScope() }
-        var scope = tab.entityScope
-        if tab.isHome {
-            scope.includesLights = true
-            if let recommendationSources { scope.ids.formUnion(recommendationSources.ids) }
-            let now = Date.now
-            for (id, use) in accessoryUsage where use.count >= 2 && use.isRecent(at: now) && !scope.contains(id) {
-                scope.ids.insert(id)
-            }
-        }
-        return scope
-    }
-
-    func discoverRecommendationSources() async {
-        guard credentials != nil else { return }
-        let session = sessionID
-        guard let states = try? await withClient({ try await $0.states() }),
-              session == sessionID, !Task.isCancelled else { return }
-        recommendationSources = HomeRecommendationSources(entities: states)
-    }
-
-    func recordAccessoryUse(_ id: Entity.ID) {
-        guard let server, entities[id]?.isAvailable == true else { return }
-        let now = Date.now
-        var recent = accessoryUsage.filter { $0.value.isRecent(at: now) }
-        var use = recent[id] ?? AccessoryUse()
-        use.count = min(use.count + 1, 100)
-        use.lastUsed = now
-        recent[id] = use
-        let mostRecent = recent.sorted { $0.value.lastUsed > $1.value.lastUsed }.prefix(32)
-        accessoryUsage = Dictionary(uniqueKeysWithValues: mostRecent.map { ($0.key, $0.value) })
-        if let data = try? JSONEncoder().encode(accessoryUsage) {
-            UserDefaults.standard.set(data, forKey: usageKey(server))
-        }
-    }
-
     func prepareSearchAccessory(_ id: Entity.ID) {
         if entities[id] == nil { entities[id] = catalog?[id] }
     }
@@ -349,13 +314,59 @@ final class HomeModel {
 
     private func putEntity(_ value: Entity?, for id: Entity.ID) {
         entities[id] = value
+        if states[id] != value { states[id] = value }
+        if value != nil, !confirmed.contains(id) { confirmed.insert(id) }
         if id == discoveredAccessory { catalog?[id] = value }
+        saveStatesLater()
     }
 
-    private func replaceScopedStates(with states: [Entity.ID: Entity]) {
-        entities = states
-        if let discoveredAccessory { catalog?[discoveredAccessory] = states[discoveredAccessory] }
+    private func replaceScopedStates(with snapshot: [Entity.ID: Entity]) {
+        entities = snapshot
+        if let discoveredAccessory { catalog?[discoveredAccessory] = snapshot[discoveredAccessory] }
+        // Entities in scope that are missing from the snapshot no longer exist.
+        let scope = trackedScope ?? EntityScope()
+        var merged = states.filter { !scope.contains($0.key) }
+        merged.merge(snapshot) { _, live in live }
+        if merged != states { states = merged }
+        let live = Set(snapshot.keys)
+        if !live.isSubset(of: confirmed) { confirmed.formUnion(live) }
         hasStateSnapshot = true
+        saveStatesLater()
+    }
+
+    /// Whether a state shown for this entity is cached rather than received live since the app came to the foreground.
+    /// States from another tab stay confirmed: they were live moments ago and refresh as soon as that tab shows.
+    func isAssumed(_ id: Entity.ID) -> Bool { !confirmed.contains(id) }
+
+    /// The entity a command acts on: live, or confirmed moments ago on another tab while this one's snapshot loads.
+    private func commandTarget(_ id: Entity.ID) -> Entity? {
+        entities[id] ?? (confirmed.contains(id) ? states[id] : nil)
+    }
+
+    /// States may have changed while the app was in the background or offline.
+    func markStatesStale() {
+        if !confirmed.isEmpty { confirmed = [] }
+    }
+
+    /// Keeps cached states only for entities that a dashboard still shows.
+    func pruneStates(keeping ids: Set<Entity.ID>) {
+        let kept = states.filter { ids.contains($0.key) || entities[$0.key] != nil }
+        guard kept.count != states.count else { return }
+        states = kept
+        saveStatesLater()
+    }
+
+    private func saveStatesLater() {
+        guard stateCacheTask == nil, let server else { return }
+        let session = sessionID
+        // Coalesce bursts of updates into one write.
+        stateCacheTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !Task.isCancelled, session == self.sessionID else { return }
+            self.stateCacheTask = nil
+            let snapshot = StateCache.Snapshot(states: self.states, conditions: self.conditionResults)
+            await Task.detached(priority: .utility) { StateCache.save(snapshot, for: server) }.value
+        }
     }
 
     func monitor(scope: EntityScope, searchAccessory: Entity.ID?) async {
@@ -391,6 +402,15 @@ final class HomeModel {
                             self.link = .online
                         case let .changes(batch):
                             self.apply(batch, in: scope)
+                        case let .condition(condition, result):
+                            // Without an answer, keep content visible as Boughline did before Home Assistant could tell.
+                            let value = result ?? true
+                            if self.conditionResults[condition] != value {
+                                self.conditionResults[condition] = value
+                                self.saveStatesLater()
+                            }
+                        case let .notifications(update):
+                            self.apply(update)
                         }
                     }
                 }
@@ -399,6 +419,7 @@ final class HomeModel {
                 guard !Task.isCancelled, session == sessionID, stateMonitorID == monitor else { return }
                 if hasLiveStates { retryDelay = 1 }
                 hasLiveStates = false
+                markStatesStale()
                 // Keep REST-only connections usable if a proxy blocks WebSocket upgrades.
                 await refresh()
                 guard credentials != nil else { return }
@@ -413,7 +434,7 @@ final class HomeModel {
         guard credentials != nil, !hasLiveStates, refreshID == nil else { return }
         let requestID = UUID()
         let revision = commandRevision
-        let scope = trackedScope ?? dashboardScope
+        let scope = trackedScope ?? EntityScope()
         refreshID = requestID
         defer { if refreshID == requestID { refreshID = nil } }
         do {
@@ -438,7 +459,7 @@ final class HomeModel {
     }
 
     func send(_ action: DeviceAction, to id: Entity.ID) async {
-        guard let entity = entities[id], entity.isAvailable else { return }
+        guard let entity = commandTarget(id), entity.isAvailable else { return }
         await runEntityCommand(for: entity) { try await $0.send(action, to: entity) }
     }
 
@@ -482,7 +503,7 @@ final class HomeModel {
 
     func sendService(_ service: String, to id: Entity.ID, values: [String: String] = [:]) async throws -> Bool {
         // A button or scene that has never been used can legitimately have an unknown state.
-        guard let entity = entities[id], isOnline, entity.state != "unavailable",
+        guard let entity = commandTarget(id), isOnline, entity.state != "unavailable",
               !isCommandPending(for: id) else { return false }
         guard let action = serviceCatalog?.action(service, for: entity) else {
             throw HomeAssistantError.actionUnavailable
@@ -499,19 +520,7 @@ final class HomeModel {
         pending.insert(id)
         let session = sessionID
         defer { if session == sessionID { pending.remove(id) } }
-        let sent = await runCommand(named: entity.name, session: session, operation)
-        if sent { recordAccessoryUse(id) }
-        return sent
-    }
-
-    func turnOffAllLights() async {
-        guard canTurnOffAllLights else { return }
-        isTurningOffAllLights = true
-        let session = sessionID
-        defer { if session == sessionID { isTurningOffAllLights = false } }
-        await runCommand(named: String(localized: "Switch off all lights"), session: session) {
-            try await $0.turnOffAllLights()
-        }
+        return await runCommand(named: entity.name, session: session, operation)
     }
 
     @discardableResult
@@ -542,7 +551,7 @@ final class HomeModel {
         }
     }
 
-    private func withClient<T>(_ operation: (HomeAssistantClient) async throws -> T) async throws -> T {
+    func withClient<T>(_ operation: (HomeAssistantClient) async throws -> T) async throws -> T {
         let session = sessionID
         guard let endpoint else { throw CancellationError() }
         let route = endpointRevision
@@ -582,7 +591,6 @@ final class HomeModel {
                 var updated = try await HomeAssistantAuthorization.refresh(server: endpoint, session: oauth)
                 updated.url = stored.url
                 updated.remoteAccess = stored.remoteAccess
-                updated.dashboardStorageID = stored.dashboardStorageID
                 guard session == sessionID else { throw CancellationError() }
                 try CredentialStore.save(updated)
                 credentials = updated
@@ -615,197 +623,86 @@ final class HomeModel {
         try await withClient { try await $0.recentActivity(for: id) }
     }
 
-    func select(_ id: DashboardTab.ID) {
-        guard dashboard.selection != id else { return }
-        dashboard.selection = id
-        saveDashboard()
+    /// A short-lived access token for the Home Assistant frontend. The refresh token never leaves the app.
+    func webAccessToken(force: Bool) async throws -> (token: String, expiresIn: Int) {
+        let rejected = force ? credentials?.token : nil
+        let fresh = try await authorizedCredentials(rejecting: rejected)
+        let lifetime = fresh.oauth.map { Int(max(0, $0.expiresAt.timeIntervalSinceNow)) } ?? 0
+        return (fresh.token, lifetime)
     }
 
-    func updateDashboard(_ newValue: Dashboard) {
-        guard !newValue.tabs.isEmpty else { return }
-        dashboard = newValue
-        commitLayoutChange()
+    /// Toggles an entity the way Home Assistant's frontend does for tap actions.
+    func toggle(_ id: Entity.ID) async {
+        guard let entity = commandTarget(id), entity.isAvailable || ["button", "scene", "script"].contains(entity.domain) else { return }
+        let service: String
+        switch entity.domain {
+        case "light", "switch":
+            await send(entity.isOn ? .turnOff : .turnOn, to: id)
+            return
+        case "scene", "script": service = "\(entity.domain).turn_on"
+        case "button", "input_button": service = "\(entity.domain).press"
+        case "lock": service = entity.state == "locked" ? "lock.unlock" : "lock.lock"
+        default: service = "homeassistant.toggle"
+        }
+        guard let call = try? EntityServiceCall(action: service, data: [:], target: ["entity_id": .string(id)]) else { return }
+        await runEntityCommand(for: entity) { try await $0.send(call) }
     }
 
-    func addEntity(_ id: Entity.ID, as placement: DashboardEntityPlacement, to destination: DashboardDestination) -> Bool {
-        guard dashboard.addEntity(id, as: placement, to: destination) else { return false }
-        commitLayoutChange()
-        return true
+    /// Calls a service of the entity's own domain, such as `climate.set_temperature`, from the more-info sheet.
+    func callService(_ service: String, data: [String: JSONValue] = [:], on id: Entity.ID) async {
+        guard let entity = commandTarget(id), entity.state != "unavailable",
+              let call = try? EntityServiceCall(action: "\(entity.domain).\(service)", data: data,
+                                                target: ["entity_id": .string(id)]) else { return }
+        await runEntityCommand(for: entity) { try await $0.send(call) }
     }
 
-    private func commitLayoutChange() {
-        dashboard.selection = dashboard.selectedTab?.id
-        layoutRevision += 1
-        if dashboardSync != nil { dashboardSync?.pending = DashboardSyncState.newRevision() }
-        saveDashboard()
-    }
-
-    private func saveDashboard() {
-        guard let server else { return }
-        if let key = scopedDashboardKey, dashboardSync != nil || UserDefaults.standard.data(forKey: key) != nil {
-            let cache = DashboardSyncCache(dashboard: dashboard, sync: dashboardSync)
-            if let data = try? JSONEncoder().encode(cache) { UserDefaults.standard.set(data, forKey: key) }
-        } else if let data = try? JSONEncoder().encode(dashboard) {
-            UserDefaults.standard.set(data, forKey: dashboardKey(server))
+    private func apply(_ update: PersistentNotificationUpdate) {
+        switch update.type {
+        case "current": notifications = update.notifications
+        case "removed": for id in update.notifications.keys { notifications[id] = nil }
+        default: notifications.merge(update.notifications) { _, latest in latest }
         }
     }
 
-    private func usageKey(_ url: URL) -> String { "accessoryUsage.\(url.absoluteString)" }
-
-    private func dashboardKey(_ url: URL) -> String { "dashboard.\(url.absoluteString)" }
-}
-
-extension HomeModel {
-    private var scopedDashboardKey: String? {
-        dashboardStorageID.map { "dashboard.sync.\($0.uuidString)" }
-    }
-
-    private func resetDashboardSync() {
-        dashboardSync = nil
-        dashboardConflict = nil
-        dashboardSyncError = nil
-        dashboardSyncOperation = nil
-    }
-
-    func enableDashboardSync() async throws {
+    /// Finds a vacuum's map entities: those dashboard cards pair with it, otherwise image and camera entities on its device.
+    func loadVacuumMaps(for id: Entity.ID, hints: [Entity.ID]) async {
+        guard vacuumMaps[id] == nil else { return }
+        if !hints.isEmpty {
+            vacuumMaps[id] = hints
+            return
+        }
         let session = sessionID
-        let remote = try await withClient { try await $0.syncedDashboard() }
-        try checkDashboardSession(session)
-        if let stored = credentials, stored.dashboardStorageID == nil {
-            var updated = stored
-            updated.dashboardStorageID = UUID()
-            try CredentialStore.save(updated)
-            credentials = updated
-            dashboardStorageID = updated.dashboardStorageID
-        }
-        let hasLocalLayout = layoutRevision > 0 || server.map {
-            UserDefaults.standard.data(forKey: dashboardKey($0)) != nil
-        } == true || scopedDashboardKey.flatMap { UserDefaults.standard.data(forKey: $0) } != nil
-
-        if remote.revision != nil, hasLocalLayout {
-            _ = try remote.dashboard()
-            dashboardSync = DashboardSyncState(owner: remote.owner, pending: DashboardSyncState.newRevision())
-            dashboardConflict = remote
-        } else if let revision = remote.revision {
-            let layout = try remote.dashboard()
-            dashboardSync = DashboardSyncState(owner: remote.owner, base: revision)
-            applySyncedDashboard(layout)
-        } else {
-            dashboardSync = DashboardSyncState(owner: remote.owner, pending: DashboardSyncState.newRevision())
-        }
-        dashboardSyncError = nil
-        saveDashboard()
+        guard let candidates = try? await withClient({ try await $0.vacuumMapCandidates(for: id) }),
+              session == sessionID, !Task.isCancelled else { return }
+        vacuumMaps[id] = candidates
     }
 
-    func disableDashboardSync() {
-        resetDashboardSync()
-        saveDashboard()
+    func dismissNotification(_ id: String) async {
+        await dismissNotifications(action: "persistent_notification.dismiss", data: ["notification_id": .string(id)],
+                                   ids: [id])
     }
 
-    func resolveDashboardConflict(keepLocal: Bool) throws {
-        guard let remote = dashboardConflict, dashboardSync?.owner == remote.owner else { return }
-        if keepLocal {
-            dashboardSync?.base = remote.revision
-            dashboardSync?.pending = DashboardSyncState.newRevision()
-        } else {
-            let layout = try remote.dashboard()
-            dashboardSync?.base = remote.revision
-            dashboardSync?.pending = nil
-            applySyncedDashboard(layout)
-        }
-        dashboardConflict = nil
-        saveDashboard()
+    func dismissAllNotifications() async {
+        await dismissNotifications(action: "persistent_notification.dismiss_all", data: [:], ids: Array(notifications.keys))
     }
 
-    func monitorDashboardSync() async {
-        while !Task.isCancelled {
-            let revision = layoutRevision
-            await syncDashboard()
-            // Check for local edits promptly and otherwise poll for remote changes every 20 seconds.
-            for _ in 0..<20 {
-                do { try await Task.sleep(for: .seconds(1)) }
-                catch { return }
-                if revision != layoutRevision { break }
-            }
-        }
-    }
-
-    func syncDashboard() async {
-        guard let state = dashboardSync, dashboardConflict == nil, dashboardSyncOperation == nil else { return }
+    private func dismissNotifications(action: String, data: [String: JSONValue], ids: [String]) async {
+        guard let call = try? EntityServiceCall(action: action, data: data, target: [:]) else { return }
         let session = sessionID
-        let operation = UUID()
-        dashboardSyncOperation = operation
-        defer { if dashboardSyncOperation == operation { dashboardSyncOperation = nil } }
-        do {
-            let remote: SyncedDashboard
-            if state.pending != nil {
-                let layout = try encodedDashboardLayout()
-                remote = try await withClient { try await $0.saveSyncedDashboard(layout, state: state) }
-            } else {
-                remote = try await withClient { try await $0.syncedDashboard(knownRevision: state.base) }
-            }
-            try checkDashboardSession(session)
-            guard dashboardSyncOperation == operation else { return }
-            guard remote.owner == state.owner else { throw DashboardSyncError.accountChanged }
+        guard await runCommand(named: String(localized: "Notifications"), session: session, { try await $0.send(call) }),
+              session == sessionID else { return }
+        // The stream reports the removal too; without it, don't keep showing dismissed notifications.
+        for id in ids { notifications[id] = nil }
+    }
 
-            if let sent = state.pending, remote.revision == sent {
-                dashboardSync?.base = sent
-                if dashboardSync?.pending == sent { dashboardSync?.pending = nil }
-            } else if remote.revision != state.base || state.pending != nil {
-                if dashboardSync?.pending != nil {
-                    if remote.revision != nil { _ = try remote.dashboard() }
-                    dashboardConflict = remote
-                } else if remote.revision != nil {
-                    let layout = try remote.dashboard()
-                    dashboardSync?.base = remote.revision
-                    applySyncedDashboard(layout)
-                } else {
-                    dashboardSync?.base = nil
-                    dashboardSync?.pending = DashboardSyncState.newRevision()
-                }
-            } else {
-                dashboardSyncError = nil
-                return
-            }
-            dashboardSyncError = nil
-            saveDashboard()
-        } catch {
-            guard !Task.isCancelled, session == sessionID, dashboardSyncOperation == operation else { return }
-            dashboardSyncError = error.localizedDescription
+    /// Runs an action configured on a dashboard card.
+    func perform(_ action: String, data: [String: JSONValue], target: [String: JSONValue], name: String) async {
+        let call: EntityServiceCall
+        do { call = try EntityServiceCall(action: action, data: data, target: target) }
+        catch {
+            commandError = String(localized: "\(name): \(error.localizedDescription)")
+            return
         }
-    }
-
-    func createDashboardShare() async throws -> String {
-        let session = sessionID
-        let layout = try encodedDashboardLayout()
-        let code = try await withClient { try await $0.shareDashboard(layout) }
-        try checkDashboardSession(session)
-        return code
-    }
-
-    func importDashboardShare(_ code: String) async throws {
-        let session = sessionID
-        let layout = try await withClient { try await $0.redeemDashboard(code) }
-        try checkDashboardSession(session)
-        updateDashboard(layout)
-    }
-
-    private func encodedDashboardLayout() throws -> Data {
-        var layout = dashboard
-        layout.selection = nil
-        return try JSONEncoder().encode(layout)
-    }
-
-    private func applySyncedDashboard(_ layout: Dashboard) {
-        let selection = dashboard.selection
-        dashboard = layout
-        dashboard.selection = selection
-        dashboard.selection = dashboard.selectedTab?.id
-        layoutRevision += 1
-    }
-
-    private func checkDashboardSession(_ session: UUID) throws {
-        try Task.checkCancellation()
-        guard session == sessionID, credentials != nil else { throw CancellationError() }
+        await runCommand(named: name, session: sessionID) { try await $0.send(call) }
     }
 }

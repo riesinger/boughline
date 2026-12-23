@@ -2,36 +2,16 @@ import Foundation
 
 struct EntityScope: Equatable, Sendable {
     var ids: Set<Entity.ID> = []
-    var includesLights = false
+    /// Domains streamed in full, such as `person` for location conditions.
+    var domains: Set<String> = []
+    /// Core visibility conditions that Home Assistant evaluates while this scope is on screen.
+    var conditions: [JSONValue] = []
 
-    var isEmpty: Bool { ids.isEmpty && !includesLights }
+    var isEmpty: Bool { ids.isEmpty && domains.isEmpty && conditions.isEmpty }
+    var hasEntities: Bool { !ids.isEmpty || !domains.isEmpty }
 
     func contains(_ id: Entity.ID) -> Bool {
-        ids.contains(id) || (includesLights && id.hasPrefix("light."))
-    }
-}
-
-extension DashboardTab {
-    var entityScope: EntityScope {
-        var scope = EntityScope(includesLights: lightsOverview != nil)
-        if let source = lightsOverview?.rule?.entityID { scope.ids.insert(source) }
-        for section in sections {
-            scope.ids.formUnion(section.badges)
-            if let rules = section.visibility { scope.ids.formUnion(rules.values.lazy.map(\.entityID)) }
-            for tile in section.tiles {
-                switch tile {
-                case let .entity(id):
-                    scope.ids.insert(id)
-                    if let mode = section.vacuumModeSources?[id] { scope.ids.insert(mode) }
-                case let .progress(progress):
-                    scope.ids.insert(progress.entityID)
-                    if let start = progress.eta?.startEntityID { scope.ids.insert(start) }
-                case .link: break
-                }
-            }
-        }
-        scope.ids.remove("")
-        return scope
+        ids.contains(id) || domains.contains(String(id.prefix { $0 != "." }))
     }
 }
 

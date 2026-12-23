@@ -1,138 +1,25 @@
 import SwiftUI
 
-struct EntityBadge: View {
-    let entity: Entity?
-    let id: String
-    let name: String
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: entity?.badgeSymbol ?? "questionmark.circle")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(entity?.value(locale: locale) ?? "—")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-            }
-            .lineLimit(2)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(maxWidth: 250)
-        .background(.regularMaterial, in: .capsule)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("badge-\(id)")
-    }
-}
-
-struct AccessoryTile: View {
-    let entity: Entity
-    let name: String
-    let online: Bool
-    let busy: Bool
-    var subtitle: String? = nil
-    let showDetail: () -> Void
-    let send: (DeviceAction) -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.locale) private var locale
-
-    private var hasPower: Bool { entity.kind == .switch || entity.kind == .light }
-    private var canSend: Bool { online && entity.isAvailable && !busy }
-    private var isActive: Bool { online && entity.isAvailable && entity.isOn }
-    private var state: String {
-        if let subtitle { return subtitle }
-        let value = entity.value(locale: locale)
-        guard entity.isOn, entity.kind == .light, let brightness = entity.brightnessPercent else { return value }
-        let percent = (Double(brightness) / 100).formatted(.percent.locale(locale).precision(.fractionLength(0)))
-        return "\(value) · \(percent)"
-    }
-
-    var body: some View {
-        Group {
-            if hasPower {
-                HStack(spacing: 0) {
-                    let action: DeviceAction = entity.isOn ? .turnOff : .turnOn
-                    Button { send(action) } label: {
-                        AccessoryIcon(symbol: entity.kind.symbol, active: isActive, busy: busy)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(entity.isOn ? Text("Turn off \(name)") : Text("Turn on \(name)"))
-                    .accessibilityIdentifier("power-\(entity.id)")
-                    .disabled(!canSend)
-                    openButton { nameAndState }
-                        .padding(.leading, 7)
-                }
-            } else {
-                openButton {
-                    HStack(spacing: 7) {
-                        AccessoryIcon(symbol: entity.kind.symbol, active: false, busy: busy)
-                        nameAndState
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-        .background(isActive ? AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground))
-                    : AnyShapeStyle(.regularMaterial), in: .rect(cornerRadius: 22))
-    }
-
-    private var nameAndState: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            Text(state)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-        }
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-
-    private func openButton<Label: View>(@ViewBuilder label: () -> Label) -> some View {
-        Button(action: showDetail) {
-            label().contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("accessory-\(entity.id)")
-        .accessibilityLabel(name)
-        .accessibilityValue(state)
-        .accessibilityHint("Opens accessory controls")
-    }
-}
-
-private struct AccessoryIcon: View {
+struct AccessoryIcon: View {
     let symbol: String
     let active: Bool
     let busy: Bool
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var onAccent: Color { colorScheme == .dark ? .black : .white }
+    var color: Color = .accentColor
 
     var body: some View {
         Group {
             if busy {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(active ? onAccent : .accentColor)
+                    .tint(active ? .white : .accentColor)
             } else {
                 Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(active ? onAccent : .primary)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(active ? .white : .primary)
             }
         }
         .frame(width: 44, height: 44)
-        .background(active ? Color.accentColor : Color.primary.opacity(0.08), in: .circle)
+        .background(active ? AnyShapeStyle(color.gradient) : AnyShapeStyle(Color.primary.opacity(0.1)), in: .circle)
         .accessibilityHidden(true)
     }
 }
@@ -142,13 +29,15 @@ struct AccessoryDetail: View {
     let id: Entity.ID
     let name: String?
     var modeEntityID: Entity.ID? = nil
-    var addToDashboard: ((DashboardDestination, DashboardEntityPlacement) -> Void)? = nil
+    /// Search shows every Home Assistant action, since the entity has no curated dashboard controls.
+    var showsAllActions = false
     @State private var serviceCatalogError: String? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let entity = model.entities[id]
+        // Opened from a cached tile, the sheet shows the last known state until Home Assistant answers.
+        let entity = model.entities[id] ?? model.states[id]
         NavigationStack {
             ScrollView {
                 if let entity {
@@ -157,24 +46,8 @@ struct AccessoryDetail: View {
                     ContentUnavailableView("Entity not found", systemImage: "questionmark.circle")
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let entity, let addToDashboard {
-                    NavigationLink {
-                        AddToDashboardView(model: model, entity: entity, add: addToDashboard)
-                    } label: {
-                        Label("Add to dashboard", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("add-to-dashboard")
-                    .frame(maxWidth: 480)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 8)
-                }
-            }
             .task(id: model.isOnline ? model.sessionID : nil) {
-                if model.isOnline, addToDashboard != nil || entity?.kind == .information { await loadServiceCatalog() }
+                if model.isOnline, showsAllActions || entity?.kind == .information { await loadServiceCatalog() }
             }
             .navigationTitle(name ?? entity?.name ?? id)
             .navigationBarTitleDisplayMode(.inline)
@@ -200,10 +73,28 @@ struct AccessoryDetail: View {
         }
         return VStack(spacing: 18) {
             VStack(spacing: 8) {
-                AccessoryIcon(symbol: entity.kind.symbol, active: entity.isOn && model.isOnline, busy: busy)
-                Text(entity.value(locale: locale))
+                EntityPicture(model: model, path: busy ? nil : entity.picturePath, size: 88) {
+                    AccessoryIcon(symbol: entity.symbol(icon: nil), active: entity.isActive && model.isOnline, busy: busy)
+                }
+                Text(entity.value(locale: locale, translations: model.stateTranslations))
                     .font(.title3.weight(.semibold))
+                    .assumedState(model.isAssumed(id))
                     .accessibilityIdentifier("detail-state-\(id)")
+                if entity.kind == .vacuum { VacuumStatus(model: model, entity: entity) }
+            }
+            if entity.kind == .vacuum { VacuumMapView(model: model, vacuum: entity) }
+            if entity.kind == .light, let brightness = entity.brightnessPercent {
+                BrightnessControl(value: edits?.brightnessValue ?? brightness, tint: entity.lightColor?.color ?? .yellow,
+                                  identifier: "brightness-\(id)") {
+                    model.editLight(.brightness($0), for: id)
+                }
+                .disabled(!model.isOnline || !entity.isAvailable || model.isAssumed(id) || (busy && edits == nil))
+            }
+            if entity.domain == "climate" {
+                ClimateControls(model: model, entity: entity)
+            }
+            if entity.domain == "input_select" || entity.domain == "select" {
+                SelectControls(model: model, entity: entity)
             }
             VStack(spacing: 16) {
                 if !actions.isEmpty {
@@ -244,19 +135,13 @@ struct AccessoryDetail: View {
                     .accessibilityIdentifier("clean-rooms-\(id)")
                     .disabled(busy)
                 }
-                if entity.kind == .light, let brightness = entity.brightnessPercent {
-                    PercentControl(title: "Brightness", value: edits?.brightnessValue ?? brightness,
-                                   identifier: "brightness-\(id)", updatesContinuously: true) {
-                        model.editLight(.brightness($0), for: id)
-                    }
-                    .disabled(busy && edits == nil)
-                }
                 if entity.supportsLightColor || entity.colorTemperatureRange != nil {
                     LightAppearanceControls(entity: entity, appearance: edits?.appearanceValue) {
                         model.editLight($0, for: id)
                     }
                     .disabled(busy && edits == nil)
                 }
+                if entity.kind == .light { LightEffectMenu(model: model, entity: entity) }
                 if let position = entity.shadePosition {
                     PercentControl(title: "Open position", value: position, identifier: "position-\(id)") {
                         send(.position($0))
@@ -264,11 +149,11 @@ struct AccessoryDetail: View {
                     .disabled(busy)
                 }
             }
-            .disabled(!model.isOnline || !entity.isAvailable)
+            .disabled(!model.isOnline || !entity.isAvailable || model.isAssumed(id))
             if entity.kind == .vacuum, entity.supportsVacuumFanSpeed || modeEntityID != nil {
                 VacuumModeControls(model: model, vacuum: entity, modeEntityID: modeEntityID)
             }
-            if addToDashboard != nil || entity.kind == .information {
+            if showsAllActions || entity.kind == .information {
                 EntityServiceActions(model: model, entity: entity, curatedServices: Set(actions.map(\.service)))
                 if let serviceCatalogError {
                     VStack(spacing: 8) {

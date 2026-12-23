@@ -19,12 +19,12 @@ struct DeviceActivity: Decodable, Sendable {
         case contextEntityID = "context_entity_id", contextState = "context_state", contextUserID = "context_user_id"
     }
 
-    func attribution(entities: [Entity.ID: Entity], locale: Locale) -> String? {
+    func attribution(entities: [Entity.ID: Entity], locale: Locale, translations: StateTranslations) -> String? {
         let source = contextName ?? contextEntityID.map { entities[$0]?.name ?? $0 }
         if let source, contextDomain == "automation" { return String(localized: "Automation: \(source)") }
         if let source, contextDomain == "script" { return String(localized: "Script: \(source)") }
         if let source, let contextState {
-            let state = contextEntityID.flatMap { entities[$0]?.value(for: contextState, locale: locale) } ?? contextState
+            let state = contextEntityID.flatMap { entities[$0]?.value(for: contextState, locale: locale, translations: translations) } ?? contextState
             return String(localized: "Triggered by \(source) (\(state))")
         }
         if let contextUserID,

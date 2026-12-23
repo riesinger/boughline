@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import UIKit
 
 /// Loopback Home Assistant endpoint. The app uses its normal URLSession client.
 final class FixtureServer: Sendable {
@@ -12,8 +13,27 @@ final class FixtureServer: Sendable {
     private let state = State()
 
     private final class State: @unchecked Sendable {
-        var dashboardRevision: String?
-        var dashboardLayout: String?
+        var dashboards: [String: Any] = ["lovelace": FixtureServer.defaultDashboard]
+        var dashboardRequests: [String] = []
+        var frontendRequests: [String] = []
+        var includesHomePanel = false
+        var sidebar: [String: Any]?
+        var userDefaultPanel: String?
+        var systemDefaultPanel: String?
+        var translationRequests: [String] = []
+        var serviceCalls: [String] = []
+        var pictureRequests = 0
+        var backgroundRequests: [String] = []
+        var mapRequests: [String] = []
+        var conditionSubscriptions: [String] = []
+        var notifications: [String: [String: Any]] = [
+            "login_attempt": ["notification_id": "login_attempt", "title": "Login attempt failed",
+                              "message": "Login attempt or request with invalid authentication from **192.0.2.4**. See [the logs](/config/logs).",
+                              "created_at": "2026-12-22T08:15:30.123456+00:00"],
+            "discovered": ["notification_id": "discovered", "title": NSNull(),
+                           "message": "New devices discovered", "created_at": "2026-12-21T19:00:00+00:00"]
+        ]
+        var notificationSubscribers: [ObjectIdentifier: (connection: NWConnection, id: Int)] = [:]
         var online = true
         var entities: [String: [String: Any]] = [:]
         var authorization: (challenge: String, state: String)?
@@ -45,13 +65,28 @@ final class FixtureServer: Sendable {
         init() {
             add("light.desk", "Desk lamp", "off", ["supported_color_modes": ["brightness"]])
             add("light.accent", "Accent light", "off", ["supported_color_modes": ["rgb", "color_temp"],
-                "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 5000])
+                "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 5000, "effect_list": ["Rainbow", "Candle"]])
             add("switch.fan", "Desk fan", "off")
             add("switch.unavailable", "Unplugged fan", "unavailable")
             add("fan.tower", "Tower fan", "off", ["supported_features": 49])
             add("vacuum.rover", "Rover", "docked", ["supported_features": 8192 + 4 + 8 + 16 + 32 + 16384,
-                "fan_speed": "quiet", "fan_speed_list": ["quiet", "turbo_plus", "deep_clean", "HyperJet!"]])
+                "fan_speed": "quiet", "fan_speed_list": ["quiet", "turbo_plus", "deep_clean", "HyperJet!"],
+                "battery_level": 76])
             add("vacuum.basic", "Basic vacuum", "docked", ["supported_features": 8192])
+            // Roborock-style map on the rover's device, and a Xiaomi map extractor camera with the robot's position.
+            add("image.rover_map", "Rover Ground floor", "2026-12-23T09:00:00.000000+00:00",
+                ["entity_picture": "/api/image_proxy/image.rover_map?token=t1"])
+            add("image.rover_upstairs", "Rover Upstairs", "2026-12-20T09:00:00.000000+00:00",
+                ["entity_picture": "/api/image_proxy/image.rover_upstairs?token=u1"])
+            add("camera.basic_map", "Basic map", "idle", [
+                "entity_picture": "/api/camera_proxy/camera.basic_map?token=c1",
+                "vacuum_position": ["x": 25500, "y": 25500, "a": 90],
+                "calibration_points": [
+                    ["vacuum": ["x": 25500, "y": 25500], "map": ["x": 200, "y": 200]],
+                    ["vacuum": ["x": 26500, "y": 25500], "map": ["x": 300, "y": 200]],
+                    ["vacuum": ["x": 25500, "y": 26500], "map": ["x": 200, "y": 100]],
+                ],
+            ])
             add("select.rover_mode", "Rover cleaning mode", "vacuum", ["options": ["vacuum", "mop", "vac_and_mop"]])
             add("cover.roller", "Roller shade", "closed", ["device_class": "shade", "supported_features": 15, "current_position": 0])
             add("cover.garage", "Garage door", "closed", ["device_class": "garage", "supported_features": 3])
@@ -60,6 +95,14 @@ final class FixtureServer: Sendable {
             add("sensor.cycle_eta", "Cycle ETA", "unavailable", ["device_class": "timestamp"])
             add("sensor.cycle_started", "Cycle started", "unavailable", ["device_class": "timestamp"])
             add("sensor.cycle_remaining", "Cycle remaining", "30", ["device_class": "duration", "unit_of_measurement": "min"])
+            add("person.alex", "Alex", "home", ["user_id": "test-user", "entity_picture": "/api/image/serve/alex/512x512"])
+            add("climate.thermostat", "Thermostat", "heat", [
+                "hvac_modes": ["off", "heat", "cool", "heat_cool"], "temperature": 21, "current_temperature": 20.5,
+                "current_humidity": 45, "min_temp": 7, "max_temp": 30, "target_temp_step": 0.5, "hvac_action": "heating",
+                "preset_mode": "home", "preset_modes": ["home", "eco", "away"], "supported_features": 1 + 16 + 128 + 256,
+            ])
+            add("input_select.house_mode", "House mode", "Home", ["options": ["Home", "Away", "Night"]])
+            add("sensor.washer_phase", "Washer phase", "rinse", ["device_class": "enum"])
         }
 
         private func add(_ id: String, _ name: String, _ value: String, _ extra: [String: Any] = [:]) {
@@ -113,16 +156,152 @@ final class FixtureServer: Sendable {
 
     var address: String { "http://127.0.0.1:\(listener.port!.rawValue)\(basePath)/" }
 
-    var syncedDashboard: String? { queue.sync { state.dashboardLayout } }
+    /// A sections view, a masonry view, and a subview that cover the native card types.
+    nonisolated(unsafe) static let defaultDashboard: [String: Any] = [
+        "views": [
+            [
+                "title": "Home", "path": "home", "type": "sections",
+                "background": ["image": ["media_content_id": "media-source://media_source/local/backdrop.jpg"], "opacity": 90],
+                "badges": [["type": "entity", "entity": "sensor.room_temperature", "show_name": true]],
+                "sections": [
+                    ["type": "grid", "cards": [
+                        ["type": "heading", "heading": "Living room"],
+                        ["type": "tile", "entity": "light.desk"],
+                        ["type": "tile", "entity": "light.accent"],
+                        ["type": "tile", "entity": "switch.fan"],
+                        ["type": "tile", "entity": "cover.roller"],
+                        ["type": "tile", "entity": "vacuum.rover"],
+                        ["type": "tile", "entity": "vacuum.basic"],
+                        ["type": "tile", "entity": "switch.unavailable", "name": "Spare fan",
+                         "visibility": [["condition": "state", "entity": "switch.fan", "state": "on"]]],
+                    ]],
+                    ["type": "grid", "cards": [
+                        ["type": "heading", "heading": "Climate"],
+                        ["type": "entities", "title": "Readings", "entities": [
+                            "sensor.room_temperature", ["entity": "switch.fan", "name": "Ceiling fan"],
+                        ]],
+                        ["type": "custom:fixture-card"],
+                        ["type": "button", "name": "Details", "icon": "mdi:information",
+                         "tap_action": ["action": "navigate", "navigation_path": "/lovelace/details"]],
+                    ]],
+                ],
+            ],
+            [
+                "title": "Workshop", "path": "workshop", "icon": "mdi:tools",
+                "background": "center / cover no-repeat url('/local/workshop.jpg') fixed",
+                "cards": [
+                    ["type": "glance", "title": "Status", "entities": ["sensor.cycle_progress", "cover.garage"]],
+                    ["type": "entity", "entity": "sensor.cycle_remaining", "name": "Remaining"],
+                    ["type": "entities", "title": "Household", "entities": ["person.alex", "sensor.washer_phase"]],
+                ],
+            ],
+            [
+                "title": "More", "path": "more", "icon": "mdi:dots-grid", "type": "sections",
+                "sections": [
+                    ["type": "grid", "cards": [
+                        ["type": "tile", "entity": "climate.thermostat"],
+                        ["type": "tile", "entity": "input_select.house_mode"],
+                        ["type": "tile", "entity": "light.desk", "name": [["type": "area"], ["type": "entity"]]],
+                        ["type": "tile", "entity": "light.accent", "name": ["type": "text", "text": "Mood light"]],
+                        ["type": "tile", "entity": "person.alex", "show_entity_picture": true],
+                    ]],
+                    ["type": "grid", "cards": [
+                        ["type": "heading", "heading": "Conditions"],
+                        ["type": "button", "name": "Weekdays", "visibility": [
+                            ["condition": "time", "weekdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]]]],
+                        ["type": "button", "name": "Sun is up", "visibility": [["condition": "sun", "after": "sunrise"]]],
+                        ["type": "button", "name": "Template says no",
+                         "visibility": [["condition": "template", "value_template": "{{ false }}"]]],
+                        ["type": "button", "name": "At home", "visibility": [["condition": "location", "locations": ["home"]]]],
+                        ["type": "button", "name": "Huge screens", "visibility": [
+                            ["condition": "screen", "media_query": "(min-width: 2000px)"]]],
+                        ["type": "button", "name": "Someone else", "visibility": [["condition": "user", "users": ["other-user"]]]],
+                        ["type": "button", "name": "While heating", "visibility": [
+                            ["condition": "state", "entity": "climate.thermostat", "attribute": "hvac_action", "state": "heating"]]],
+                        ["type": "button", "name": "Disabled rule", "visibility": [
+                            ["condition": "or", "conditions": [["condition": "user", "users": ["other-user"], "enabled": false],
+                                                               ["condition": "numeric_state", "entity": "sensor.room_temperature",
+                                                                "above": 20]]]]],
+                    ]],
+                    ["type": "grid", "cards": [
+                        ["type": "custom:xiaomi-vacuum-map-card", "entity": "vacuum.basic",
+                         "map_source": ["camera": "camera.basic_map"]],
+                    ]],
+                ],
+            ],
+            [
+                "title": "Details", "path": "details", "subview": true,
+                "cards": [["type": "markdown", "content": "Subview **details**"]],
+            ],
+        ],
+    ]
 
-    func replaceSyncedDashboard(tab: String) {
-        queue.sync {
-            let remoteTab: [String: Any] = ["id": UUID().uuidString, "name": tab, "icon": "house", "sections": []]
-            let data = try! JSONSerialization.data(withJSONObject: ["tabs": [remoteTab]])
-            state.dashboardRevision = UUID().uuidString.lowercased()
-            state.dashboardLayout = data.base64EncodedString()
+    func setDashboard(_ config: [String: Any]?, urlPath: String = "lovelace") {
+        queue.sync { state.dashboards[urlPath] = config }
+    }
+
+    var dashboardRequests: [String] { queue.sync { state.dashboardRequests } }
+    var translationRequests: [String] { queue.sync { state.translationRequests } }
+    var serviceCalls: [String] { queue.sync { state.serviceCalls } }
+    var pictureRequests: Int { queue.sync { state.pictureRequests } }
+    var backgroundRequests: [String] { queue.sync { state.backgroundRequests } }
+    var mapRequests: [String] { queue.sync { state.mapRequests } }
+
+    /// A floor plan with three rooms, 400 × 300 pixels.
+    static let vacuumMap: Data = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300),
+                                                         format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).pngData { context in
+        UIColor(white: 0.12, alpha: 1).setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        for (rect, color) in [(CGRect(x: 30, y: 30, width: 160, height: 120), UIColor.systemTeal),
+                              (CGRect(x: 200, y: 30, width: 170, height: 240), UIColor.systemOrange),
+                              (CGRect(x: 30, y: 160, width: 160, height: 110), UIColor.systemPurple)] {
+            color.withAlphaComponent(0.7).setFill()
+            context.fill(rect)
         }
     }
+
+    /// A dusk scene with a lit house, so screenshots show how glass and text read over a photo.
+    static let backdrop: Data = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 1800)).jpegData(withCompressionQuality: 0.9) { context in
+        let cg = context.cgContext
+        let sky = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                             colors: [UIColor(red: 0.16, green: 0.22, blue: 0.42, alpha: 1).cgColor,
+                                      UIColor(red: 0.85, green: 0.55, blue: 0.45, alpha: 1).cgColor] as CFArray,
+                             locations: [0, 1])!
+        cg.drawLinearGradient(sky, start: .zero, end: CGPoint(x: 0, y: 1100), options: [])
+        UIColor(red: 0.15, green: 0.25, blue: 0.15, alpha: 1).setFill()
+        cg.fill(CGRect(x: 0, y: 1100, width: 1200, height: 700))
+        UIColor(red: 0.55, green: 0.5, blue: 0.45, alpha: 1).setFill()
+        cg.fill(CGRect(x: 150, y: 700, width: 900, height: 500))
+        UIColor(red: 0.25, green: 0.22, blue: 0.2, alpha: 1).setFill()
+        cg.fill(CGRect(x: 100, y: 640, width: 1000, height: 70))
+        UIColor(red: 1, green: 0.8, blue: 0.45, alpha: 1).setFill()
+        for x in stride(from: 220, to: 1000, by: 200) { cg.fill(CGRect(x: x, y: 800, width: 120, height: 220)) }
+    }
+
+    /// A small green portrait, served only with a valid access token.
+    static let profilePicture: Data = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
+        UIColor.systemGreen.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        UIColor.white.setFill()
+        context.cgContext.fillEllipse(in: CGRect(x: 20, y: 10, width: 24, height: 24))
+        context.cgContext.fillEllipse(in: CGRect(x: 10, y: 38, width: 44, height: 40))
+    }
+    var conditionSubscriptions: [String] { queue.sync { state.conditionSubscriptions } }
+
+    /// Frontend settings as stored by Home Assistant: the sidebar customization and default dashboards.
+    func setFrontendSettings(homePanel: Bool = false, panelOrder: [String]? = nil, hiddenPanels: [String]? = nil,
+                             userDefaultPanel: String? = nil, systemDefaultPanel: String? = nil) {
+        queue.sync {
+            state.includesHomePanel = homePanel
+            var sidebar: [String: Any] = [:]
+            if let panelOrder { sidebar["panelOrder"] = panelOrder }
+            if let hiddenPanels { sidebar["hiddenPanels"] = hiddenPanels }
+            state.sidebar = sidebar.isEmpty ? nil : sidebar
+            state.userDefaultPanel = userDefaultPanel
+            state.systemDefaultPanel = systemDefaultPanel
+        }
+    }
+    var frontendRequests: [String] { queue.sync { state.frontendRequests } }
 
     func failRequests() {
         queue.sync {
@@ -155,9 +334,38 @@ final class FixtureServer: Sendable {
 
     func dropStateConnections() { queue.sync { disconnectStateClients() } }
 
+    var notificationIDs: Set<String> { queue.sync { Set(state.notifications.keys) } }
+
+    func addNotification(_ id: String, title: String?, message: String) {
+        queue.sync {
+            let notification: [String: Any] = ["notification_id": id, "title": title ?? NSNull(), "message": message,
+                                               "created_at": Date.now.ISO8601Format()]
+            state.notifications[id] = notification
+            pushNotifications("added", [id: notification])
+        }
+    }
+
+    private func removeNotifications(_ ids: [String]) {
+        var removed: [String: Any] = [:]
+        for id in ids { removed[id] = state.notifications.removeValue(forKey: id) }
+        if !removed.isEmpty { pushNotifications("removed", removed) }
+    }
+
+    private func pushNotifications(_ type: String, _ notifications: [String: Any]) {
+        for subscriber in state.notificationSubscribers.values {
+            let connection = subscriber.connection
+            let frame = socketFrame(["id": subscriber.id, "type": "event",
+                                     "event": ["type": type, "notifications": notifications]])
+            connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+                if error != nil { self?.closeSocket(connection) }
+            })
+        }
+    }
+
     private func disconnectStateClients() {
         for subscriber in state.stateSubscribers.values { subscriber.connection.cancel() }
         state.stateSubscribers.removeAll()
+        state.notificationSubscribers.removeAll()
     }
 
     func failNextRoomLookup() { queue.sync { state.failNextRoomLookup = true } }
@@ -298,6 +506,14 @@ final class FixtureServer: Sendable {
             send(reply.status, body: reply.body, headers: reply.headers, to: connection)
             return
         }
+        let isBackground = request.count >= 2 && request[0] == "GET"
+            && (request[1] == "\(basePath)/local/workshop.jpg" || request[1].hasPrefix("\(basePath)/media/local/backdrop.jpg?authSig="))
+        if request.count >= 2, request[0] == "GET", !isBackground, let target = URLComponents(string: String(request[1])),
+           target.path.hasPrefix("\(basePath)/"), !target.path.hasPrefix("\(basePath)/api/") {
+            state.frontendRequests.append(String(request[1]))
+            send("200 OK", body: Data(frontendPage.utf8), headers: "Content-Type: text/html; charset=utf-8\r\n", to: connection)
+            return
+        }
         let authorized = headers.contains { line in
             guard let colon = line.firstIndex(of: ":") else { return false }
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
@@ -311,10 +527,19 @@ final class FixtureServer: Sendable {
             status = "401 Unauthorized"
         } else if !state.online {
             status = "503 Service Unavailable"
-        } else if request.count >= 2, let target = URLComponents(string: String(request[1])),
-                  target.path == "\(basePath)/api/boughline/v1/dashboard" {
-            let reply = dashboardResponse(method: request[0], target: target, body: body)
-            send(reply.status, body: reply.body, to: connection)
+        } else if request.count >= 2, request[0] == "GET",
+                  ["/api/image_proxy/image.rover_map?token=", "/api/image_proxy/image.rover_upstairs?token=",
+                   "/api/camera_proxy/camera.basic_map?token="].contains(where: { request[1].hasPrefix(basePath + $0) }) {
+            state.mapRequests.append(String(request[1].dropFirst(basePath.count)))
+            send("200 OK", body: Self.vacuumMap, headers: "Content-Type: image/png\r\n", to: connection)
+            return
+        } else if isBackground {
+            state.backgroundRequests.append(String(request[1].dropFirst(basePath.count)))
+            send("200 OK", body: Self.backdrop, headers: "Content-Type: image/jpeg\r\n", to: connection)
+            return
+        } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/image/serve/alex/512x512" {
+            state.pictureRequests += 1
+            send("200 OK", body: Self.profilePicture, headers: "Content-Type: image/png\r\n", to: connection)
             return
         } else if request.count >= 2, request[0] == "GET", request[1] == "\(basePath)/api/" {
             let reply = Reply.json(["message": "API running."])
@@ -343,6 +568,8 @@ final class FixtureServer: Sendable {
         } else if request.count >= 2, request[0] == "POST", request[1].hasPrefix("\(basePath)/api/services/"),
                   let data = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             let action = String(request[1].dropFirst(basePath.count + "/api/services/".count))
+            let arguments = data.filter { $0.key != "entity_id" }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+            state.serviceCalls.append("\(action) \(data["entity_id"] as? String ?? "") \(arguments.joined(separator: ","))")
             if action == "light/turn_off", data["entity_id"] as? String == "all" {
                 if state.failNextAllLightsOff {
                     state.failNextAllLightsOff = false
@@ -358,6 +585,12 @@ final class FixtureServer: Sendable {
                         }
                     }
                 }
+            } else if action == "persistent_notification/dismiss", let id = data["notification_id"] as? String {
+                status = "200 OK"
+                removeNotifications([id])
+            } else if action == "persistent_notification/dismiss_all" {
+                status = "200 OK"
+                removeNotifications(Array(state.notifications.keys))
             } else if let entity = perform(action, data: data) {
                 status = "200 OK"
                 reply = [entity]
@@ -379,29 +612,30 @@ final class FixtureServer: Sendable {
         }
     }
 
-    private func dashboardResponse(method: Substring, target: URLComponents, body: Data) -> Reply {
-        var snapshot: [String: Any] = ["owner": "fixture-user"]
-        snapshot["revision"] = state.dashboardRevision
-        snapshot["layout"] = state.dashboardLayout
-        if method == "GET" {
-            if target.queryItems?.first(where: { $0.name == "revision" })?.value == state.dashboardRevision {
-                snapshot["layout"] = nil
-            }
-            return .json(snapshot)
+    /// Stands in for the Home Assistant frontend. It requests a token over the external authentication bridge.
+    private var frontendPage: String {
+        """
+        <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Fixture frontend</title>
+        <h1 id="status">Waiting for a token</h1>
+        <p id="bus"></p>
+        <button onclick="window.webkit.messageHandlers.externalBus.postMessage({id: 2, type: 'config_screen/show'})">Open app settings</button>
+        <script>
+        const show = (id, text) => { document.getElementById(id).textContent = text; };
+        window.externalAuthSetToken = async (ok, data) => {
+          if (!ok) { show('status', 'Token refused'); return; }
+          const reply = await fetch('\(basePath)/api/', {headers: {Authorization: 'Bearer ' + data.access_token}});
+          show('status', reply.ok ? 'Frontend signed in: ' + location.pathname + location.search : 'Token rejected');
+        };
+        window.externalBus = (message) => {
+          if (message.type === 'result' && message.success) show('bus', 'App settings screen: ' + message.result.hasSettingsScreen);
+        };
+        if (location.search.includes('external_auth=1') && window.webkit) {
+          window.webkit.messageHandlers.externalBus.postMessage({id: 1, type: 'config/get'});
+          window.webkit.messageHandlers.getExternalAuth.postMessage({callback: 'externalAuthSetToken'});
         }
-        let write = (try? JSONSerialization.jsonObject(with: body)) as? [String: String] ?? [:]
-        switch write["action"] {
-        case "save":
-            guard write["owner"] == "fixture-user" else { return .json([:], status: "403 Forbidden") }
-            guard write["base"] == state.dashboardRevision else { return .json(snapshot, status: "409 Conflict") }
-            state.dashboardRevision = write["revision"]
-            state.dashboardLayout = write["layout"]
-            snapshot["revision"] = state.dashboardRevision
-            snapshot["layout"] = nil
-            return .json(snapshot)
-        default:
-            return .json([:], status: "400 Bad Request")
-        }
+        </script>
+        """
     }
 
     private struct Reply {
@@ -444,6 +678,7 @@ final class FixtureServer: Sendable {
 
     private func closeSocket(_ connection: NWConnection) {
         state.stateSubscribers.removeValue(forKey: ObjectIdentifier(connection))
+        state.notificationSubscribers.removeValue(forKey: ObjectIdentifier(connection))
         connection.cancel()
     }
 
@@ -494,6 +729,51 @@ final class FixtureServer: Sendable {
 
     private func respondToSocket(_ request: [String: Any], on connection: NWConnection, phase: SocketPhase, remainder: Data) {
         let type = request["type"] as? String
+        if phase != .auth, let id = request["id"] as? Int {
+            let registry: Any? = switch type {
+            case "config/device_registry/list":
+                [["id": "dev_desk", "name": "Desk", "name_by_user": NSNull(), "area_id": "living_room", "via_device_id": NSNull()]]
+            case "config/floor_registry/list": [["floor_id": "ground", "name": "Ground floor"]]
+            case "config/area_registry/list" where phase != .areaRegistry:
+                [["area_id": "kitchen", "name": "Kitchen", "floor_id": "ground"],
+                 ["area_id": "living_room", "name": "Living room", "floor_id": "ground"]]
+            default: nil
+            }
+            if let registry {
+                sendSocket(["id": id, "type": "result", "success": true, "result": registry],
+                           on: connection, next: phase, remainder: remainder)
+                return
+            }
+        }
+        if phase == .stateStream || phase == .entityRegistry, type == "persistent_notification/subscribe",
+           let id = request["id"] as? Int {
+            state.notificationSubscribers[ObjectIdentifier(connection)] = (connection, id)
+            let ack = socketFrame(["id": id, "type": "result", "success": true, "result": NSNull()])
+            sendSocket(["id": id, "type": "event", "event": ["type": "current", "notifications": state.notifications]],
+                       on: connection, next: phase, remainder: remainder, prefix: ack)
+            return
+        }
+        if phase == .stateStream || phase == .entityRegistry, type == "subscribe_condition",
+           let id = request["id"] as? Int, let condition = request["condition"] as? [String: Any] {
+            let kind = condition["condition"] as? String ?? ""
+            state.conditionSubscriptions.append(kind)
+            let result: Bool? = switch kind {
+            case "sun": true
+            case "template": false
+            default: nil
+            }
+            let ack = socketFrame(["id": id, "type": "result", "success": result != nil, "result": NSNull()]
+                .merging(result == nil ? ["error": ["code": "invalid_format", "message": "Unsupported"]] : [:]) { $1 })
+            if let result {
+                sendSocket(["id": id, "type": "event", "event": ["result": result]], on: connection, next: phase,
+                           remainder: remainder, prefix: ack)
+            } else {
+                connection.send(content: ack, completion: .contentProcessed { [weak self] _ in
+                    self?.receiveSocket(on: connection, phase: phase, buffer: remainder)
+                })
+            }
+            return
+        }
         switch phase {
         case .auth where type == "auth":
             let token = request["access_token"] as? String
@@ -557,6 +837,9 @@ final class FixtureServer: Sendable {
                 case "sensor.printer_print_status": entries[entity] = ["original_name": "Print status"]
                 case "vacuum.rover": entries[entity] = ["platform": "fixture_robot", "translation_key": "rover"]
                 case "select.rover_mode": entries[entity] = ["platform": "fixture_modes", "translation_key": "cleaning_mode"]
+                case "sensor.washer_phase": entries[entity] = ["platform": "fixture_washer", "translation_key": "phase"]
+                case "light.desk": entries[entity] = ["platform": "fixture_lights", "name": NSNull(), "original_name": "Lamp",
+                                                      "device_id": "dev_desk", "area_id": NSNull()]
                 default: entries[entity] = NSNull()
                 }
             }
@@ -569,7 +852,11 @@ final class FixtureServer: Sendable {
                 return
             }
             let german = language == "de"
+            state.translationRequests.append("entity:\(language):\(integrations.sorted().joined(separator: ","))")
             var resources: [String: String] = [:]
+            if integrations.contains("fixture_washer") {
+                resources["component.fixture_washer.entity.sensor.phase.state.rinse"] = german ? "Spülgang" : "Rinse cycle"
+            }
             if integrations.contains("fixture_robot") {
                 resources["component.fixture_robot.entity.vacuum.rover.state_attributes.fan_speed.state.turbo_plus"] =
                     german ? "Kraftschub" : "Power boost"
@@ -581,6 +868,109 @@ final class FixtureServer: Sendable {
             }
             sendSocket(["id": id, "type": "result", "success": true, "result": ["resources": resources]],
                        on: connection, next: .finished, remainder: remainder)
+        case .entityRegistry where type == "frontend/get_translations":
+            // Domain-wide state names, requested once per session.
+            guard let id = request["id"] as? Int, let language = request["language"] as? String,
+                  request["category"] as? String == "entity_component", request["integration"] == nil else {
+                closeSocket(connection)
+                return
+            }
+            state.translationRequests.append("entity_component:\(language)")
+            let german = language == "de"
+            let resources: [String: String] = [
+                "component.person.entity_component._.state.home": german ? "Zuhause" : "Home",
+                "component.person.entity_component._.state.not_home": german ? "Abwesend" : "Away",
+                "component.light.entity_component._.state.on": german ? "An" : "On",
+                "component.light.entity_component._.state.off": german ? "Aus" : "Off",
+                "component.switch.entity_component._.state.on": german ? "An" : "On",
+                "component.switch.entity_component._.state.off": german ? "Aus" : "Off",
+                "component.cover.entity_component.garage.state.closed": german ? "Geschlossen" : "Closed",
+                "component.climate.entity_component._.state.heat": german ? "Heizen" : "Heat",
+                "component.climate.entity_component._.state.cool": german ? "Kühlen" : "Cool",
+                "component.climate.entity_component._.state.off": german ? "Aus" : "Off",
+                "component.climate.entity_component._.state.heat_cool": german ? "Heizen/Kühlen" : "Heat/Cool",
+                "component.climate.entity_component._.state_attributes.hvac_action.state.heating": german ? "Heizt" : "Heating",
+                "component.climate.entity_component._.state_attributes.preset_mode.state.eco": german ? "Sparbetrieb" : "Eco",
+                "component.climate.entity_component._.state_attributes.preset_mode.state.home": german ? "Zuhause" : "Home",
+                "component.light.entity_component._.state_attributes.effect.name": german ? "Effekt" : "Effect",
+            ]
+            sendSocket(["id": id, "type": "result", "success": true, "result": ["resources": resources]],
+                       on: connection, next: .finished, remainder: remainder)
+        case .entityRegistry where type == "frontend/get_user_data" || type == "frontend/get_system_data":
+            guard let id = request["id"] as? Int, let key = request["key"] as? String else { closeSocket(connection); return }
+            let value: Any? = switch (type, key) {
+            case ("frontend/get_user_data", "sidebar"): state.sidebar
+            case ("frontend/get_user_data", "core"): state.userDefaultPanel.map { ["default_panel": $0] }
+            case ("frontend/get_system_data", "core"): state.systemDefaultPanel.map { ["default_panel": $0] }
+            default: nil
+            }
+            sendSocket(["id": id, "type": "result", "success": true, "result": ["value": value ?? NSNull()]],
+                       on: connection, next: .entityRegistry, remainder: remainder)
+        case .entityRegistry where type == "get_panels":
+            guard let id = request["id"] as? Int else { closeSocket(connection); return }
+            var panels: [String: Any] = [
+                // Home Assistant migrates the legacy Overview to a stored dashboard titled in the server's language.
+                "lovelace": ["component_name": "lovelace", "url_path": "lovelace", "title": "Overview", "icon": "mdi:view-dashboard",
+                             "require_admin": false, "config": ["mode": "storage"]],
+                "dashboard-garden": ["component_name": "lovelace", "url_path": "dashboard-garden", "title": "Garden",
+                                     "icon": "mdi:flower", "require_admin": false, "config": ["mode": "storage"]],
+                "energy": ["component_name": "energy", "url_path": "energy", "title": "energy", "icon": "mdi:lightning-bolt",
+                           "require_admin": false],
+                "config": ["component_name": "config", "url_path": "config", "title": "config", "icon": "mdi:cog",
+                           "require_admin": true],
+                "profile": ["component_name": "profile", "url_path": "profile", "title": NSNull(), "icon": NSNull(),
+                            "require_admin": false],
+                "notfound": ["component_name": "notfound", "url_path": "notfound", "title": NSNull(), "icon": NSNull()],
+                "dashboard-main": ["component_name": "lovelace", "url_path": "dashboard-main", "title": "Main floor",
+                                   "icon": "mdi:home-floor-1", "require_admin": false, "config": ["mode": "storage"]],
+                "dashboard-attic": ["component_name": "lovelace", "url_path": "dashboard-attic", "title": "Attic",
+                                    "icon": "mdi:home-roof", "require_admin": false, "show_in_sidebar": false,
+                                    "config": ["mode": "storage"]],
+                "map": ["component_name": "map", "url_path": "map", "title": "map", "icon": "mdi:map",
+                        "require_admin": false, "default_visible": false],
+            ]
+            if state.includesHomePanel {
+                panels["home"] = ["component_name": "home", "url_path": "home", "title": "home", "icon": "mdi:home",
+                                  "require_admin": false, "show_in_sidebar": false, "default_visible": true]
+            }
+            sendSocket(["id": id, "type": "result", "success": true, "result": panels],
+                       on: connection, next: .entityRegistry, remainder: remainder)
+        case .entityRegistry where type == "config/entity_registry/list_for_display":
+            guard let id = request["id"] as? Int else { closeSocket(connection); return }
+            let entries: [[String: Any]] = [
+                ["ei": "vacuum.rover", "di": "dev_rover"], ["ei": "image.rover_map", "di": "dev_rover"],
+                ["ei": "image.rover_upstairs", "di": "dev_rover"], ["ei": "sensor.rover_battery", "di": "dev_rover"],
+                ["ei": "vacuum.basic", "di": "dev_basic"], ["ei": "light.desk", "di": "dev_desk"],
+            ]
+            sendSocket(["id": id, "type": "result", "success": true, "result": ["entity_categories": [:], "entities": entries]],
+                       on: connection, next: .finished, remainder: remainder)
+        case .entityRegistry where type == "media_source/resolve_media":
+            guard let id = request["id"] as? Int,
+                  request["media_content_id"] as? String == "media-source://media_source/local/backdrop.jpg" else {
+                closeSocket(connection)
+                return
+            }
+            sendSocket(["id": id, "type": "result", "success": true,
+                        "result": ["url": "/media/local/backdrop.jpg?authSig=signed", "mime_type": "image/jpeg"]],
+                       on: connection, next: .finished, remainder: remainder)
+        case .entityRegistry where type == "auth/current_user":
+            guard let id = request["id"] as? Int else { closeSocket(connection); return }
+            sendSocket(["id": id, "type": "result", "success": true,
+                        "result": ["id": "test-user", "name": "Alex", "is_admin": true]],
+                       on: connection, next: .entityRegistry, remainder: remainder)
+        case .entityRegistry where type == "lovelace/config":
+            guard let id = request["id"] as? Int else { closeSocket(connection); return }
+            // The default dashboard has no URL path in Home Assistant's configuration API.
+            let path = request["url_path"] as? String ?? "lovelace"
+            state.dashboardRequests.append(path)
+            if let config = state.dashboards[path] {
+                sendSocket(["id": id, "type": "result", "success": true, "result": config],
+                           on: connection, next: .finished, remainder: remainder)
+            } else {
+                sendSocket(["id": id, "type": "result", "success": false,
+                            "error": ["code": "config_not_found", "message": "No config found."]],
+                           on: connection, next: .finished, remainder: remainder)
+            }
         case .areaRegistry where type == "config/area_registry/list":
             guard let id = request["id"] as? Int else { connection.cancel(); return }
             let areas = [
@@ -707,6 +1097,27 @@ final class FixtureServer: Sendable {
             entity["state"] = "on"
             let percent = data["brightness_pct"] as? Int ?? 40
             attributes["brightness"] = Int((Double(percent) * 2.55).rounded())
+        case ("light.accent", "light/turn_on") where data["effect"] != nil:
+            guard let effect = data["effect"] as? String, (attributes["effect_list"] as? [String])?.contains(effect) == true
+            else { return nil }
+            attributes["effect"] = effect
+            entity["state"] = "on"
+        case ("climate.thermostat", "climate/set_temperature"):
+            guard let target = data["temperature"] as? Double ?? (data["temperature"] as? Int).map(Double.init),
+                  (7...30).contains(target) else { return nil }
+            attributes["temperature"] = target
+        case ("climate.thermostat", "climate/set_hvac_mode"):
+            guard let mode = data["hvac_mode"] as? String, (attributes["hvac_modes"] as? [String])?.contains(mode) == true
+            else { return nil }
+            entity["state"] = mode
+            attributes["hvac_action"] = mode == "off" ? "off" : (mode == "cool" ? "cooling" : "heating")
+        case ("climate.thermostat", "climate/set_preset_mode"):
+            guard let preset = data["preset_mode"] as? String else { return nil }
+            attributes["preset_mode"] = preset
+        case ("input_select.house_mode", "input_select/select_option"):
+            guard let option = data["option"] as? String, (attributes["options"] as? [String])?.contains(option) == true
+            else { return nil }
+            entity["state"] = option
         case ("light.accent", "light/turn_on"):
             if let rgb = data["rgb_color"] as? [Int], rgb.count == 3, rgb.allSatisfy({ (0...255).contains($0) }) {
                 state.lightColorRequests.append(rgb)

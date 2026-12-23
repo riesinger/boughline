@@ -1,7 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "NSLocationWhenInUseUsageDescription" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Boughline reads the Wi-Fi network name to choose the home or remote Home Assistant URL."}}, "de": {"stringUnit": {"state": "translated", "value": "Boughline liest den WLAN-Namen, um die passende Home Assistant-URL für zu Hause oder den Fernzugriff auszuwählen."}}}},
     "CFBundleDisplayName" : {
       "comment" : "Bundle display name",
       "extractionState" : "extracted_with_value",
@@ -39,6 +38,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Boughline connects to Home Assistant on your local network to display and control your devices."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription" : {
+      "comment" : "Privacy - Location When In Use Usage Description",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boughline liest den WLAN-Namen, um die passende Home Assistant-URL für zu Hause oder den Fernzugriff auszuwählen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boughline reads the Wi-Fi network name to choose the home or remote Home Assistant URL."
           }
         }
       }
